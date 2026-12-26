@@ -13,7 +13,7 @@ from guard import Guard, REASONS
 from lidar import Lidar, box_walls
 
 REACH = 0.50          # m from the stroller's outline to a person who can grab it
-PIN_DELAY = 0.15      # s from command to pins home, measured on no hardware yet
+BRAKE_DELAY = 0.15      # s from command to brakes on, measured on no hardware yet
 PARK = 2.0            # s parked before anything happens
 
 
@@ -43,7 +43,7 @@ def passing(rng, gap, v, r=6.5):
     """A straight walk whose body line stays `gap` metres clear of the outline."""
     a = rng.uniform(0, 2 * math.pi)
     d, n = (math.cos(a), math.sin(a)), (-math.sin(a), math.cos(a))
-    corner = max(sx * 0.30 * n[0] + y * n[1] for sx in (-1, 1) for y in (-0.46, 0.48))
+    corner = max(sx * 0.31 * n[0] + y * n[1] for sx in (-1, 1) for y in (-0.46, 0.48))
     o = corner + gap
     return person(rng, Path([(o * n[0] - r * d[0], o * n[1] - r * d[1]),
                              (o * n[0] + r * d[0], o * n[1] + r * d[1])], v,
@@ -207,8 +207,8 @@ def play(name, seed, record=None, own_walls=None, winter=False, **cfg):
         return amp * math.sin(2 * math.pi * f * t)
     g = Guard(**cfg)
     end = max((a.path.t_end for a in actors), default=30.0) + 0.5
-    lock_t = pins_t = reach_t = None
-    reason, pins_dist = "", None
+    lock_t = on_t = reach_t = None
+    reason, on_dist = "", None
     t = 0.0
     for i in range(int(end * 50)):
         t = i * 0.02
@@ -216,22 +216,22 @@ def play(name, seed, record=None, own_walls=None, winter=False, **cfg):
         if i % 5 == 0 and i:
             a, r = lidar.scan(t, actors, walls, posts, rock)
             g.scan(a, r, ms)
-        moved = pins_t is not None and t >= pins_t
-        o = g.tick(ms, pins_in=2 * moved, pins_out=2 * (not moved))
+        moved = on_t is not None and t >= on_t
+        o = g.tick(ms, brakes_on=2 * moved, brakes_off=2 * (not moved))
         if record is not None:
             record(t, g, o, actors)
         d = min((g.distance(*a.body(t)[:2]) for a in actors), default=99.0)
         if o.lock and lock_t is None:
-            lock_t, pins_t, reason = t, t + PIN_DELAY, REASONS[o.reason]
-        if pins_t is not None and pins_dist is None and t >= pins_t:
-            pins_dist = d
+            lock_t, on_t, reason = t, t + BRAKE_DELAY, REASONS[o.reason]
+        if on_t is not None and on_dist is None and t >= on_t:
+            on_dist = d
         if d <= REACH and reach_t is None:
             reach_t = t
-        if reach_t is not None and (pins_dist is not None or t > reach_t + 1.0) and record is None:
+        if reach_t is not None and (on_dist is not None or t > reach_t + 1.0) and record is None:
             break
-        if pins_dist is not None and record is None:
+        if on_dist is not None and record is None:
             break
-    in_time = pins_t is not None and (reach_t is None or pins_t <= reach_t)
+    in_time = on_t is not None and (reach_t is None or on_t <= reach_t)
     ok = None if must is None else (in_time if must else lock_t is None)
     return dict(name=name, seed=seed, must=must, ok=ok, locked=lock_t is not None, in_time=in_time,
-                reason=reason, dist=pins_dist, lock_t=lock_t, seconds=t)
+                reason=reason, dist=on_dist, lock_t=lock_t, seconds=t)

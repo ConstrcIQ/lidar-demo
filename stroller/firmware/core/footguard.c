@@ -23,7 +23,7 @@ float fg_outline_distance(const fg_config *c, fg_vec p)
 void fg_default_config(fg_config *c)
 {
     memset(c, 0, sizeof *c);
-    c->half_width = 0.30f;
+    c->half_width = 0.31f;
     c->y_front = -0.46f;
     c->y_rear = 0.48f;
     c->max_range = 7.0f;
@@ -47,24 +47,23 @@ void fg_default_config(fg_config *c)
     c->snow_on = 1.0f;
     c->blocked_max = 30;
 
-    c->lock_max_speed = 0.40f;
-    c->runaway_max_speed = 1.0f;
-    c->still_speed = 0.03f;
+    c->still_speed = 0.06f;
+    c->turning_speed = 0.40f;
     c->creep_distance = 0.06f;
-    c->catch_distance = 0.20f;
+    c->slip_distance = 0.20f;
     c->grip_on_ms = 250;
     c->button_lock_ms = 60;
     c->button_free_ms = 500;
     c->override_ms = 10000;
     c->idle_free_ms = 1500;
-    c->warn_ms = 1500;
     c->start_ms = 500;
     c->alone_ms = 15000;
     c->idle_ms = 60000;
     c->grip_off_ms = 300;
     c->settle_ms = 500;
     c->scan_timeout_ms = 350;
-    c->pin_timeout_ms = 700;
+    c->stop_ms = 3000;
+    c->brake_timeout_ms = 700;
 }
 
 void fg_init(fg_t *g, const fg_config *cfg)
@@ -526,7 +525,7 @@ static fg_reason update_tracks(fg_t *g, cluster *c, int n, float dt, uint32_t no
             t->id = g->next_id++;
             t->pos = t->origin = z;
             t->p00 = m == 2 ? sq(0.10f) : sq(0.20f);
-            t->p11 = sq(2.0f);
+            t->p11 = sq(3.0f);      /* a runner, for all it knows */
             t->hits = 1;
             t->presence = 0.4f;
             t->dist = t->miss = fg_outline_distance(cfg, z);
@@ -602,18 +601,12 @@ static void start_lock(fg_t *g, fg_reason why, float travel, uint32_t now)
     g->from = travel;
     g->out.lock = true;
     g->out.reason = why;
-    g->pending = FG_NONE;
+    g->out.buzzer = false;
     g->retries = 0;
     g->button_used = true;
+    g->stood = false;
+    g->world_moving = 0;
     enter(g, FG_LOCKING, now);
-}
-
-/* Slots are 39 mm of roll apart, so a pin usually lands on the disc and drops
- * in as the wheel starts to turn. If it has turned further than that without
- * a pin going in, the wheels are not held, and somebody has to know. */
-static bool holding(const fg_t *g, const fg_inputs *in)
-{
-    return in->pins_in == 2 || (in->pins_out == 0 && in->wheel_travel - g->from <= g->cfg.catch_distance);
 }
 
 fg_outputs fg_tick(fg_t *g, const fg_inputs *in, uint32_t now)
@@ -626,18 +619,14 @@ fg_outputs fg_tick(fg_t *g, const fg_inputs *in, uint32_t now)
         g->grip_raw = in->grip;
         g->button_raw = g->button_used = in->button;
         g->from = g->travel = in->wheel_travel;
-        g->slowest = in->wheel_speed;
     }
     g->tick_ms = now;
     if (in->grip != g->grip_raw) {
         g->grip_raw = in->grip;
         g->grip_ms = now;
-        if (!in->grip && g->out.state == FG_DRIVE) {    /* rolling counts from
-                                             here, not from grip_off_ms later */
-            g->from = in->wheel_travel;
-            g->slowest = in->wheel_speed;
-            g->let_go_rolling = in->wheel_speed > cfg->still_speed;
-        }
+        if (!in->grip && g->out.state == FG_DRIVE) g->from = in->wheel_travel;
+                               /* rolling counts from here, not from grip_off_ms
+                                  later */
     }
     if (in->button != g->button_raw) { g->button_raw = in->button; g->button_ms = now; }
     if (!in->button) g->button_used = false;
@@ -645,17 +634,18 @@ fg_outputs fg_tick(fg_t *g, const fg_inputs *in, uint32_t now)
     if (in->wheel_speed > cfg->still_speed || in->wheel_travel > g->travel) {
         g->still_ms = now;
         g->wheels_dead = false;
+        if (g->out.lock) g->world_moving = 0;                 /* not sliding  */
     }
     g->travel = in->wheel_travel;
     if (g->out.state == FG_DRIVE && now - g->still_ms > 5000u && g->world_moving >= 5) g->wheels_dead = true;
 
     /* The first half second only looks. Then it knows whether a hand is there,
-     * whether it rolls, and whether the pins were in when the power went. Pins
-     * that say so while the wheels turn fast are a broken sensor, not a lock. */
+     * whether it rolls, and whether the brakes were on when the power went. If
+     * they say so while the wheels turn fast, it is a broken sensor. */
     if (!g->booted) {
         if (now - g->boot_ms >= cfg->start_ms) {
             g->booted = true;
-            if (in->pins_out < 2 && in->wheel_speed <= cfg->lock_max_speed)
+            if (in->brakes_off < 2 && in->wheel_speed <= cfg->turning_speed)
                 start_lock(g, FG_RESTART, in->wheel_travel, now);
             else if (in->grip)            /* the key needs seconds to report in,
                                              so a hand that is there counts   */
@@ -687,7 +677,6 @@ fg_outputs fg_tick(fg_t *g, const fg_inputs *in, uint32_t now)
         g->out.lock = false;
         g->out.reason = FG_NONE;
         g->out.buzzer = false;
-        g->pending = FG_NONE;
         g->still_ms = now;
         enter(g, FG_DRIVE, now);
         return g->out;
@@ -701,12 +690,11 @@ fg_outputs fg_tick(fg_t *g, const fg_inputs *in, uint32_t now)
             g->scan_ms = now;
             enter(g, FG_SETTLE, now);
         }
-        g->out.buzzer = park && in->wheel_speed > cfg->lock_max_speed;
-        if (park && !g->out.buzzer) start_lock(g, FG_BUTTON, in->wheel_travel, now);
+        g->out.buzzer = g->wheels_dead;
+        if (park) start_lock(g, FG_BUTTON, in->wheel_travel, now);
         /* A wet or broken grip sensor feels a hand for ever, so do not stand
          * unlocked for long on its word alone. */
-        else if (g->world_moving > 0)
-            g->out.buzzer = g->out.buzzer || g->wheels_dead;
+        else if (g->world_moving > 0) break;
         else if (stood >= cfg->idle_ms)
             start_lock(g, FG_IDLE, in->wheel_travel, now);
         else if (stood >= cfg->alone_ms && now - g->key_ms >= cfg->alone_ms)
@@ -725,20 +713,8 @@ fg_outputs fg_tick(fg_t *g, const fg_inputs *in, uint32_t now)
         else if (now - g->scan_ms > cfg->scan_timeout_ms || blind(g) || g->wheels_dead) why = FG_SENSOR;
         else if (in->battery_low) why = FG_BATTERY;
 
-        /* Too fast for the pins: warn, remember, and lock once slow enough.
-         * One that gathers speed with no hand on it will not get slower, so
-         * that one is stopped while it still can be. */
-        if (in->wheel_speed < g->slowest) g->slowest = in->wheel_speed;
-        if (still) g->let_go_rolling = false;
-        bool away = in->wheel_speed > g->slowest + (g->let_go_rolling ? 0.20f : 0.10f);
-        bool slow = in->wheel_speed <= (away ? cfg->runaway_max_speed : cfg->lock_max_speed);
-        if (g->wheels_dead && g->world_moving > 0) slow = false;       /* who knows how fast */
-        /* At a steady speed it may be a hand that the grip didn't feel. */
-        if (g->let_go_rolling && !away && !park && !in->remote_lock && now - g->grip_ms < cfg->warn_ms) slow = false;
-        if (why == FG_NONE) why = g->pending;
-        g->pending = why;
-        g->out.buzzer = why != FG_NONE && !slow;
-        if (why != FG_NONE && slow) {
+        g->out.buzzer = false;
+        if (why != FG_NONE) {
             start_lock(g, why, in->wheel_travel, now);
         } else if (g->out.state == FG_SETTLE && still) {
             g->from = in->wheel_travel;
@@ -748,42 +724,41 @@ fg_outputs fg_tick(fg_t *g, const fg_inputs *in, uint32_t now)
     }
 
     case FG_LOCKING:
-        if (holding(g, in)) {
+        if (in->brakes_on == 2) {
             enter(g, FG_LOCKED, now);
-        } else if (now - g->state_ms >= cfg->pin_timeout_ms) {
-            if (++g->retries >= 3) {
-                g->out.buzzer = true;
-                enter(g, FG_FAULT, now);
-            } else {
-                g->state_ms = now;
-            }
+        } else if (now - g->state_ms >= cfg->brake_timeout_ms) {
+            if (++g->retries >= 3) enter(g, FG_FAULT, now);
+            else g->state_ms = now;
         }
         break;
 
     case FG_LOCKED:                       /* never lets go by itself: on a
                                              slope that would send it rolling */
-        if (in->pins_out > 0) {
-            start_lock(g, g->out.reason, in->wheel_travel, now);
-        } else if (!holding(g, in)) {
-            g->out.buzzer = true;
-            enter(g, FG_FAULT, now);
-        } else if (still) {               /* a child rocking it is not a roll */
+        if (still) {                      /* a child rocking it is not a roll */
             g->from = in->wheel_travel;
+            g->stood = true;
         }
+        if (in->brakes_on < 2)
+            start_lock(g, g->out.reason, in->wheel_travel, now);
+        else if (g->stood ? in->wheel_travel - g->from > cfg->slip_distance : now - g->state_ms > cfg->stop_ms)
+            enter(g, FG_FAULT, now);      /* worn, wet or iced shoes          */
         break;
 
     case FG_FAULT:
-        if (still) g->from = in->wheel_travel;
-        if (holding(g, in)) {
-            g->out.buzzer = false;
+        if (still && in->brakes_on == 2) {
+            g->from = in->wheel_travel;
+            g->stood = true;
             enter(g, FG_LOCKED, now);
         }
         break;
     }
     fg_outputs out = g->out;
-    out.buzzer = out.buzzer || forcing;
-    out.seated = out.lock && in->pins_in > 0;
-    out.attention = blind(g) || g->wheels_dead || now - g->scan_ms > cfg->scan_timeout_ms || in->battery_low ||
-                    (!out.lock && now - g->state_ms >= cfg->pin_timeout_ms && in->pins_out < 2);
+    /* The wheels are held and stand still, yet the street goes by: ice. */
+    bool sliding = out.lock && g->stood && g->world_moving >= 3;
+    bool braking = out.lock && !g->stood && in->wheel_speed > cfg->still_speed;
+    out.buzzer = out.buzzer || forcing || sliding || braking || out.state == FG_FAULT;
+    out.stopped = out.lock && g->stood && in->brakes_on == 2 && !sliding;
+    out.attention = blind(g) || g->wheels_dead || now - g->scan_ms > cfg->scan_timeout_ms || in->battery_low || sliding ||
+                    (!out.lock && now - g->state_ms >= cfg->brake_timeout_ms && in->brakes_off < 2);
     return out;
 }

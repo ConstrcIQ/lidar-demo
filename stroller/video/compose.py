@@ -19,9 +19,9 @@ from PIL import Image
 
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "sim"))
+from gait import SCAN_Z                                       # noqa: E402
 
 W, H, FPS = 1920, 1080, 24
-SCAN_Z = 0.27
 TEAL, AMBER, INK, PAPER = 0xFF27C7BE, 0xFFFFA02E, 0xFF14201F, 0xFFFFFFFF
 END_SECONDS = 6.5
 
@@ -163,6 +163,10 @@ def scene_depth(s, q):
             capsule_depth(s, np.array(g["ankle"]) - .05 * f - [0, 0, .03], np.array(g["ankle"]) + .17 * f - [0, 0, .045], .046, d)
         capsule_depth(s, np.array(p["pelvis"]) - [0, 0, .22], p["neck"], .19, d)
         capsule_depth(s, p["neck"], np.array(p["head"]) + [0, 0, .09], .10, d)
+    if q["shot"] == "letgo":                             # its plate is empty: the stroller rolls
+        y = -q["rolled"]
+        capsule_depth(s, (0, y - .30, .62), (0, y + .25, .62), .19, d)
+        capsule_depth(s, (0, y + .15, .85), (0, y + .30, .85), .20, d)
     return d
 
 
@@ -266,9 +270,10 @@ WORDS = {
     "scan": ("A LiDAR under the seat watches the ground", "One flat sheet of light at shin height, just above the wheels. No camera, and falling snow is filtered out."),
     "pass": ("Someone walks past: the wheels stay free", "It follows their boots, and sees that their path misses the stroller."),
     "approach": ("Footsteps closing in: it locks", "A foot that stands still while its owner keeps moving is a footstep."),
-    "pin": ("A pin slides into each rear wheel", "Slowed down 11 times. If no slot is lined up, it catches within 4 cm of rolling."),
+    "brake": ("A brake closes inside each rear wheel", "Slowed down 12 times. A motor lets a spring go, and the spring holds the brake on without power."),
     "held": ("A stranger's hand does not release it", "Without the parent's phone or fob, it takes ten seconds with the buzzer sounding."),
-    "release": ("The parent releases it", "A hand on the grip, mittens and all, a phone or fob nearby, and a half-second press."),
+    "release": ("The parent releases it", "A hand on the grip, the fob in a pocket, and a half-second press."),
+    "letgo": ("Let go while walking, and it stops itself", "It brakes about half a second later. On trodden snow it stops in about {:.1f} m."),
 }
 
 
@@ -283,6 +288,7 @@ def text(c, s, x, y, f, color=PAPER, alpha=1.0, shadow=True):
 def caption(c, shot, k, n):
     a = ease(k / 10) * ease((n - 1 - k) / 8 + .05)
     big, small = WORDS[shot]
+    small = small.format(STORY["stopped_in"])
     g = skia.GradientShader.MakeLinear([skia.Point(0, H - 380), skia.Point(0, H)], [0x00101817, 0xC4101817])
     p = skia.Paint()
     p.setShader(g)
@@ -299,6 +305,8 @@ def caption(c, shot, k, n):
 def status(c, q, shot):
     state = {"SETTLE": ("Parked, watching", TEAL), "WATCH": ("Parked, watching", TEAL), "LOCKING": ("Locking", AMBER),
              "LOCKED": ("Wheels locked", AMBER), "DRIVE": ("Released", PAPER)}[q["state"]]
+    if q["state"] in ("LOCKING", "LOCKED") and not q["stopped"] and shot == "letgo":
+        state = ("Braking", AMBER)
     f = font(30, True)
     w = f.measureText(state[0]) + 104
     r = skia.RRect.MakeRectXY(skia.Rect(96, 72, 96 + w, 136), 32, 32)
@@ -329,8 +337,8 @@ def radar(c, q, marks, i, amount):
         return cx + x * m, cy - y * m                # seen from above, parent's side up
     for r in (1, 2, 3, 4):
         c.drawCircle(cx, cy, r * m, paint(PAPER, .10 * amount, stroke=1.2))
-    x, y = at(-.30, .48)
-    c.drawRRect(skia.RRect.MakeRectXY(skia.Rect(x, y, x + .60 * m, y + .94 * m), 5, 5), paint(PAPER, .92 * amount))
+    x, y = at(-.31, .48)
+    c.drawRRect(skia.RRect.MakeRectXY(skia.Rect(x, y, x + .62 * m, y + .94 * m), 5, 5), paint(PAPER, .92 * amount))
     for x, y in q["scan"]:
         if fg_dist(x, y) > .02:
             c.drawCircle(*at(x, y), 2.0, paint(TEAL, .9 * amount))
@@ -362,7 +370,7 @@ def radar(c, q, marks, i, amount):
 
 
 def fg_dist(x, y):
-    dx, dy = max(abs(x) - .30, 0), max(y - .48, -.46 - y, 0)
+    dx, dy = max(abs(x) - .31, 0), max(y - .48, -.46 - y, 0)
     return math.hypot(dx, dy)
 
 
@@ -417,7 +425,7 @@ def footsteps_so_far():
 
 
 MARKS = footsteps_so_far()
-ZOOM = {"title": (1.0, 1.07, .60, .52), "scan": (1.0, 1.06, .56, .55), "pin": (1.0, 1.05, .50, .52)}
+ZOOM = {"title": (1.0, 1.07, .60, .52), "scan": (1.0, 1.06, .56, .55), "brake": (1.0, 1.05, .50, .52)}
 last_picture = None
 
 
@@ -444,13 +452,13 @@ def frame(i):
     samp = skia.SamplingOptions(skia.CubicResampler.Mitchell())
     c.drawImage(skia.Image.fromarray(np.asarray(picture(i).convert("RGBA")).copy(), colorType=skia.kRGBA_8888_ColorType), 0, 0, samp)
     marks = MARKS[i]
-    depth = s.depth if shot in ("title", "pin") else scene_depth(s, q)
+    depth = s.depth if shot in ("title", "brake") else scene_depth(s, q)
     if shot in ("scan", "pass", "approach"):
         on = ease((k - 14) / 26) if shot == "scan" else 1.0
         c.drawImageRect(scan_layer(s, q, depth, i / FPS, on), skia.Rect(0, 0, W, H), samp)
         draw_steps(c, s, marks, depth, i)
         draw_echoes(c, s, q, depth, on)
-    if shot != "pin":
+    if shot != "brake":
         snowfall(c, s, depth, i / FPS)
     c.restore()
     caption(c, shot, k, q["n"])
@@ -466,7 +474,7 @@ def frame(i):
 # ---- sound ------------------------------------------------------------------
 
 def soundtrack(path):
-    """Footfalls, the lock's motor and pin, and quiet air, all synthesised."""
+    """Footfalls, wheels, the brakes' motor and shoes, and quiet air, all synthesised."""
     from story import CAST
     sr = 48000
     total = len(FRAMES) / FPS + END_SECONDS
@@ -504,7 +512,7 @@ def soundtrack(path):
     for i, q in enumerate(FRAMES):
         if q["k"] == 0:
             prev = {}
-        if q["shot"] in ("pin", "title", "scan"):
+        if q["shot"] in ("brake", "title", "scan"):
             continue
         for name in q["people"]:
             w = CAST[name]
@@ -517,16 +525,25 @@ def soundtrack(path):
     for i, (a, b) in enumerate(zip(FRAMES, FRAMES[1:])):
         t = (i + 1) / FPS
         if a["shot"] == b["shot"]:
-            if a["state"] == "WATCH" and b["state"] == "LOCKING" and b["shot"] != "pin":
+            if a["state"] in ("WATCH", "SETTLE") and b["state"] == "LOCKING" and b["shot"] != "brake":
                 add(t + .10, burst(.09, 1800, .012) + .6 * tone(190, .09, .03), .34)
-                add(t + .30, tone(880, .35, .10), .06)
-                add(t + .42, tone(1175, .40, .12), .06)
+                add(t + (.30 if b["shot"] != "letgo" else 1.75), tone(880, .35, .10), .06)
+                add(t + (.42 if b["shot"] != "letgo" else 1.87), tone(1175, .40, .12), .06)
             if a["state"] == "LOCKED" and b["state"] == "DRIVE":
                 add(t + .05, burst(.09, 2200, .010) + .5 * tone(240, .09, .03), .30)
                 add(t + .20, tone(1175, .30, .10), .05)
                 add(t + .32, tone(880, .40, .12), .05)
-    pins = [(i, q) for i, q in enumerate(FRAMES) if q["shot"] == "pin"]
-    going = [i for i, q in pins if 0.01 < q["pin"] < .995]
+    for i, (a, b) in enumerate(zip(FRAMES, FRAMES[1:])):          # wheels in snow, and the warning beeps
+        if a["shot"] != b["shot"]:
+            continue
+        v = (b["rolled"] - a["rolled"]) * FPS
+        if v > .02:
+            roll = low(rng.normal(0, 1, int(sr / FPS * 2)), 700)
+            roll *= np.hanning(len(roll)) / np.abs(roll).max()
+            add(i / FPS, roll, .05 * min(v, 1.2))
+        if b["buzzer"] and i % 5 == 0:
+            add(i / FPS, tone(2300, .09, .2), .05)
+    going = [i for i, q in enumerate(FRAMES) if q["shot"] == "brake" and 0.01 < q["brake"] < .995]
     if going:
         a, b = going[0] / FPS, going[-1] / FPS
         t = np.arange(int((b - a) * sr)) / sr

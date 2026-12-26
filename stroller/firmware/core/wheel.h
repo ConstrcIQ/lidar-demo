@@ -1,11 +1,11 @@
-/* Speed and distance from the slot sensor on a rear wheel. It gives one pulse
- * for every slot of the lock disc that goes by, whichever way the wheel turns. */
+/* Speed and distance from the sensor on a rear wheel. It gives one pulse for
+ * every slot of the ring on the hub that goes by, whichever way the wheel turns. */
 #ifndef FG_WHEEL_H
 #define FG_WHEEL_H
 
 #include <stdint.h>
 
-#define FG_WHEEL_PITCH 0.03927f        /* m per pulse: 250 mm wheel, 20 slots */
+#define FG_WHEEL_PITCH 0.02723f        /* m per pulse: 312 mm wheel, 36 slots */
 
 typedef struct { uint32_t count, last_ms, gap_ms; } fg_wheel;
 

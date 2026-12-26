@@ -28,17 +28,16 @@ class Config(C.Structure):
             "run_speed", "min_speed", "miss_distance", "arrive_time", "near_distance",
             "touch_distance", "collide_time", "aim_spread", "snow_on")] + [("blocked_max", C.c_int)] + [
         (n, C.c_float) for n in (
-            "lock_max_speed", "runaway_max_speed",
-            "still_speed", "creep_distance", "catch_distance")] + [
+            "still_speed", "turning_speed", "creep_distance", "slip_distance")] + [
         (n, C.c_uint32) for n in ("grip_on_ms", "grip_off_ms", "settle_ms",
                                   "button_lock_ms", "button_free_ms", "override_ms",
-                                  "idle_free_ms", "warn_ms", "start_ms", "alone_ms", "idle_ms",
-                                  "scan_timeout_ms", "pin_timeout_ms")]
+                                  "idle_free_ms", "start_ms", "alone_ms", "idle_ms",
+                                  "stop_ms", "scan_timeout_ms", "brake_timeout_ms")]
 
 
 class Inputs(C.Structure):
     _fields_ = [(n, C.c_bool) for n in ("grip", "key_near", "button", "remote_lock", "battery_low")] + [
-        ("pins_in", C.c_uint8), ("pins_out", C.c_uint8), ("wheel_speed", C.c_float), ("wheel_travel", C.c_float)]
+        ("brakes_on", C.c_uint8), ("brakes_off", C.c_uint8), ("wheel_speed", C.c_float), ("wheel_travel", C.c_float)]
 
 
 class Wheel(C.Structure):
@@ -47,7 +46,7 @@ class Wheel(C.Structure):
 
 class Outputs(C.Structure):
     _fields_ = [("state", C.c_int), ("reason", C.c_int)] + [
-        (n, C.c_bool) for n in ("lock", "hold", "buzzer", "seated", "attention")]
+        (n, C.c_bool) for n in ("lock", "hold", "buzzer", "stopped", "attention")]
 
 
 class Track(C.Structure):
@@ -116,8 +115,8 @@ class Guard:
         self.l.fg_scan(self.mem, a.ctypes.data_as(C.POINTER(Point)), len(a), C.c_uint32(int(ms)))
 
     def tick(self, ms, grip=False, key_near=False, button=False, remote_lock=False, battery_low=False,
-             pins_in=0, pins_out=2, wheel_speed=0.0, wheel_travel=0.0):
-        i = Inputs(grip, key_near, button, remote_lock, battery_low, pins_in, pins_out, wheel_speed, wheel_travel)
+             brakes_on=0, brakes_off=2, wheel_speed=0.0, wheel_travel=0.0):
+        i = Inputs(grip, key_near, button, remote_lock, battery_low, brakes_on, brakes_off, wheel_speed, wheel_travel)
         return self.l.fg_tick(self.mem, C.byref(i), C.c_uint32(int(ms)))
 
     @property

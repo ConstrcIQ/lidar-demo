@@ -3,7 +3,7 @@
  * somebody is walking up to it.
  *
  * Input:  one revolution of a 2D LiDAR mounted under the seat (~10 Hz), plus
- *         handle grip, paired key, wheel sensor and lock-pin feedback (50 Hz).
+ *         handle grip, paired key, wheel sensor and brake feedback (50 Hz).
  * Output: a lock command, a state for the light ring, and the reason.
  *
  * Portable C99: no heap, no OS, single precision only. The simulator, the
@@ -62,32 +62,29 @@ typedef struct {
     int   blocked_max;               /* beams that may end on a dirty window  */
 
     /* Lock policy */
-    float lock_max_speed;            /* never drive the pins in above this    */
-    float runaway_max_speed;         /* ...or this, if it is rolling away     */
     float still_speed;
+    float turning_speed;             /* a brake that is on can't turn so fast */
     float creep_distance;            /* rolling this far with no hand on it   */
-    float catch_distance;            /* a pin must have found a slot by then  */
+    float slip_distance;             /* a held wheel must not turn this far   */
     uint32_t grip_on_ms, grip_off_ms, settle_ms;
     uint32_t button_lock_ms;         /* a press this long locks               */
     uint32_t button_free_ms;         /* ...and frees, with grip and key       */
     uint32_t override_ms;            /* ...or with grip alone, buzzer sounding*/
     uint32_t idle_free_ms;           /* ...if it locked itself in their hands */
-    uint32_t warn_ms;                /* buzz this long before stopping a steady
-                                        roll: it may be a hand nobody felt    */
     uint32_t start_ms;               /* after power-on: watch, move nothing   */
     uint32_t alone_ms;               /* gripped but standing still, no key    */
     uint32_t idle_ms;                /* ...with the key: lock after this long */
-    uint32_t scan_timeout_ms, pin_timeout_ms;
+    uint32_t stop_ms;                /* braked, it must stand still by then   */
+    uint32_t scan_timeout_ms, brake_timeout_ms;
 } fg_config;
 
 typedef enum {
     FG_DRIVE,      /* a paired hand is on the handle: only the button locks   */
     FG_SETTLE,     /* hands just left, wheels not yet still                   */
     FG_WATCH,      /* parked, unlocked, scanning                              */
-    FG_LOCKING,    /* pins commanded in, not yet confirmed                    */
-    FG_LOCKED,     /* both pins let go: in a slot, or resting on the disc and
-                      dropping into the next slot, at most 39 mm of roll later*/
-    FG_FAULT       /* a pin is stuck or found no slot: buzzer, keeps trying   */
+    FG_LOCKING,    /* brakes told to go on, not yet confirmed                 */
+    FG_LOCKED,     /* both brakes on. out.stopped says that it stands still   */
+    FG_FAULT       /* a brake is stuck or slips: buzzer, keeps trying         */
 } fg_state;
 
 typedef enum {
@@ -101,7 +98,7 @@ typedef enum {
     FG_BATTERY,    /* lock while there is still charge to do it               */
     FG_REMOTE,     /* lock button in the app                                  */
     FG_BUTTON,     /* lock button on the handle                               */
-    FG_RESTART,    /* the pins were already in when the power came on         */
+    FG_RESTART,    /* the brakes were already on when the power came on       */
     FG_IDLE        /* stood still for long with a hand on it                  */
 } fg_reason;
 
@@ -110,9 +107,9 @@ typedef struct {
     bool  key_near;        /* paired phone or fob within about 2 m            */
     bool  button;          /* lock button on the handle, pressed              */
     bool  remote_lock;
-    bool  battery_low;
-    uint8_t pins_in;       /* how many of the two are fully in a slot         */
-    uint8_t pins_out;      /* how many are at their withdrawn stop            */
+    bool  battery_low;     /* ...or gone, and running on the reserve          */
+    uint8_t brakes_on;     /* how many of the two cams have let the spring go */
+    uint8_t brakes_off;    /* how many hold their brake fully off             */
     float wheel_speed;     /* m/s, the faster rear wheel, see wheel.h         */
     float wheel_travel;    /* m, running total of that wheel, never goes down */
 } fg_inputs;
@@ -120,12 +117,13 @@ typedef struct {
 typedef struct {
     fg_state  state;
     fg_reason reason;
-    bool      lock;        /* command to the pin actuators                    */
+    bool      lock;        /* command to both brake actuators, at any speed   */
     bool      hold;        /* just powered on: leave the actuators alone      */
     bool      buzzer;
-    bool      seated;      /* a pin is in a slot. Locked without it: blink, and
-                              the parent rocks it until the pin drops in      */
-    bool      attention;   /* LiDAR blind, battery low or a pin sensor wrong  */
+    bool      stopped;     /* braked and standing still. Locked without it:
+                              still rolling, so the light blinks              */
+    bool      attention;   /* LiDAR blind, battery low, a brake or wheel
+                              sensor wrong, or sliding with the wheels held   */
 } fg_outputs;
 
 typedef struct {
@@ -165,18 +163,16 @@ typedef struct {
     uint32_t   world_ms;
     uint8_t    world_moving;       /* for how many seconds in a row           */
     bool       wheels_dead;        /* the street goes by, the wheels say no   */
-    bool       let_go_rolling;
     fg_reason  alarm;       /* perception verdict of the latest scan          */
     /* policy */
     fg_outputs out;
-    fg_reason  pending;     /* wanted a lock while still rolling              */
     float      from;        /* wheel travel when it was let go, or locked      */
-    float      slowest;     /* since it was let go                            */
     float      travel;      /* at the last tick                               */
     uint32_t   state_ms, grip_ms, still_ms, tick_ms;
     uint32_t   button_ms, boot_ms, key_ms;
     bool       grip_raw, ticked, booted;
     bool       button_raw, button_used;     /* this press has done its job    */
+    bool       stood;       /* has stood still since it was locked            */
     uint8_t    retries;
 } fg_t;
 

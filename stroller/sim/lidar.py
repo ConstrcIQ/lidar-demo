@@ -8,10 +8,10 @@ BEAMS = 500
 PITCH = 2 * math.pi / BEAMS
 
 # The four frame legs, the only parts of the stroller that cross the scan plane,
-# read off the CAD model at 270 mm: x, y, facing width, depth. Each is a blade
+# read off the CAD model at 340 mm: x, y, facing width, depth. Each is a blade
 # turned edge-on to the LiDAR at the origin. Metres.
-FRAME_LEGS = [(-0.220, -0.365, 0.0140, 0.044), (0.220, -0.365, 0.0140, 0.044),
-              (-0.190, 0.272, 0.0143, 0.040), (0.190, 0.272, 0.0143, 0.040)]
+FRAME_LEGS = [(-0.213, -0.315, 0.014, 0.040), (0.213, -0.315, 0.014, 0.040),
+              (-0.214, 0.299, 0.014, 0.040), (0.214, 0.299, 0.014, 0.040)]
 
 
 def box_walls(x, y, hx, hy, a=0.0):

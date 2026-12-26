@@ -48,7 +48,7 @@ def host_decisions(mm):
         for j in range(5):
             t = ms + 20 * j
             moved = lock is not None and t - lock >= 150
-            o = g.tick(t, pins_in=2 * moved, pins_out=2 * (not moved))
+            o = g.tick(t, brakes_on=2 * moved, brakes_off=2 * (not moved))
             if o.lock and lock is None:
                 lock = t
             if o.state != last:

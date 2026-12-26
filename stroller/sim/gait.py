@@ -1,4 +1,4 @@
-"""Walking people, reduced to what a LiDAR plane 27 cm above the floor sees.
+"""Walking people, reduced to what a LiDAR plane 34 cm above the floor sees.
 
 A walker moves along a path. Feet are planted on the floor and stay there while
 the body passes over them; that is the signal the firmware looks for. The leg is
@@ -6,7 +6,7 @@ solved as a two-link chain, so the same model also drives the figure in the vide
 """
 import math
 
-SCAN_Z = 0.27          # above every wheel: see docs/design.md, "Where to mount the LiDAR"
+SCAN_Z = 0.34          # above every wheel: see docs/decisions.md, "Sensor height"
 
 
 def smooth(u):
@@ -120,8 +120,12 @@ class Walker:
         """Ellipses (x, y, semi-axis along heading, across, heading) at SCAN_Z."""
         out = []
         for side in (0, 1):
-            _, k, a, h, _ = self.leg(t, side)
-            if a[2] < SCAN_Z:
+            hip, k, a, h, _ = self.leg(t, side)
+            if k[2] < SCAN_Z:                           # a child: above the knee
+                u = (SCAN_Z - k[2]) / max(hip[2] - k[2], 1e-3)
+                out.append((k[0] + (hip[0] - k[0]) * u, k[1] + (hip[1] - k[1]) * u,
+                            self.shin_r * 1.35, self.shin_r * 1.3, h))
+            elif a[2] < SCAN_Z:
                 u = (SCAN_Z - a[2]) / max(k[2] - a[2], 1e-3)
                 out.append((a[0] + (k[0] - a[0]) * u, a[1] + (k[1] - a[1]) * u,
                             self.shin_r * 1.1, self.shin_r, h))

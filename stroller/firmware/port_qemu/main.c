@@ -22,7 +22,8 @@ extern const unsigned int replay_len;
 
 static const char *const STATE[] = { "DRIVE", "SETTLE", "WATCH", "LOCKING", "LOCKED", "FAULT" };
 static const char *const REASON[] = { "-", "footsteps", "collision", "touch", "tamper",
-                                      "moved", "sensor", "battery", "remote" };
+                                      "moved", "sensor", "battery", "remote",
+                                      "button", "restart", "idle" };
 
 static fg_t guard;
 static stl19p_t parser;
@@ -40,7 +41,7 @@ int main(void)
     uint32_t now = 0, lock_ms = 0, worst = 0, scans = 0;
     uint64_t total = 0;
     int shown = -1;
-    fg_inputs in = { .pins_out = 2 };
+    fg_inputs in = { .brakes_off = 2 };
 
     for (unsigned i = 0; i < replay_len; i++) {
         uint32_t t0 = SYST_CVR;
@@ -54,8 +55,8 @@ int main(void)
 
         for (int k = 0; k < 5; k++) {
             now = scans * 100u + (uint32_t)k * 20u;
-            in.pins_in = guard.out.lock && lock_ms && now - lock_ms >= 150u ? 2 : 0;
-            in.pins_out = in.pins_in ? 0 : 2;
+            in.brakes_on = guard.out.lock && lock_ms && now - lock_ms >= 150u ? 2 : 0;
+            in.brakes_off = in.brakes_on ? 0 : 2;
             fg_outputs o = fg_tick(&guard, &in, now);
             if (o.lock && !lock_ms) lock_ms = now;
             if ((int)o.state != shown) {

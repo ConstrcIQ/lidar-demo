@@ -12,12 +12,12 @@ EMPTY = Lidar(np.random.default_rng(0)).scan(0, [], [])          # nothing but i
 
 
 class Bench:
-    """A stroller on the bench: pins that take 150 ms, and a scripted world."""
+    """A stroller on the bench: brakes that take 150 ms, and a scripted world."""
 
-    def __init__(self, actors=(), pins_work=True, **cfg):
+    def __init__(self, actors=(), cams_work=True, **cfg):
         self.g, self.t, self.actors = Guard(**cfg), 0, list(actors)
-        self.lidar, self.pins_work = Lidar(np.random.default_rng(5)), pins_work
-        self.cmd_t, self.pins, self.log, self.scanning, self.held = None, False, [], True, []
+        self.lidar, self.cams_work = Lidar(np.random.default_rng(5)), cams_work
+        self.cmd_t, self.on, self.log, self.scanning, self.held = None, False, [], True, []
 
     def run(self, seconds, **inputs):
         for _ in range(round(seconds * 50)):
@@ -25,15 +25,15 @@ class Bench:
             if self.scanning and self.t % 100 == 0:
                 a, r = self.lidar.scan(self.t / 1000, self.actors, [])
                 self.g.scan(a, r, self.t)
-            o = self.g.tick(self.t, pins_in=2 * self.pins, pins_out=2 * (not self.pins), **inputs)
+            o = self.g.tick(self.t, brakes_on=2 * self.on, brakes_off=2 * (not self.on), **inputs)
             self.held.append(o.hold)
             if o.hold:
                 pass
             elif not o.lock:
-                self.cmd_t, self.pins = None, False
+                self.cmd_t, self.on = None, False
             else:
                 self.cmd_t = self.cmd_t or self.t
-                self.pins = self.pins_work and self.t - self.cmd_t >= 150
+                self.on = self.cams_work and self.t - self.cmd_t >= 150
             self.log.append((self.t, STATES[o.state], REASONS[o.reason], o.lock, o.buzzer))
         return self
 
@@ -89,12 +89,12 @@ def test_button_locks_with_the_hand_still_on():
     assert b.state == "LOCKED", "letting go must not free it"
 
 
-def test_button_does_not_grab_at_walking_speed():
-    b = Bench().run(1, grip=True, key_near=True)
-    b.run(1, grip=True, key_near=True, button=True, wheel_speed=1.2)
-    assert not b.ever_locked and b.log[-1][4]
-    b.run(1, grip=True, key_near=True, wheel_speed=1.2)
-    assert not b.ever_locked and not b.log[-1][4]
+def test_button_brakes_at_walking_speed_too():
+    b = Bench().run(1, grip=True, key_near=True).run(1, grip=True, key_near=True, wheel_speed=1.2)
+    b.run(0.2, grip=True, key_near=True, button=True, wheel_speed=1.2)
+    assert b.ever_locked and b.reason == "button" and b.log[-1][4], "beeps while it brakes"
+    b.run(1.5, grip=True, key_near=True)
+    assert b.state == "LOCKED" and not b.log[-1][4]
 
 
 def test_without_the_key_it_takes_ten_loud_seconds():
@@ -120,12 +120,12 @@ def test_a_stuck_grip_sensor_does_not_leave_it_unlocked():
     assert not b.ever_locked, "pushing with a flat phone"
 
 
-def test_power_coming_back_leaves_the_pins_where_they_are():
+def test_power_coming_back_leaves_the_brakes_as_they_are():
     b = Bench()
-    b.cmd_t, b.pins = -1000, True
+    b.cmd_t, b.on = -1000, True
     b.run(2)
     assert (b.state, b.reason) == ("LOCKED", "restart")
-    assert all(e[3] or b.held[i] for i, e in enumerate(b.log)), "the motors may not pull the pins out"
+    assert all(e[3] or b.held[i] for i, e in enumerate(b.log)), "the motors may not take the brakes off"
     b = Bench().run(5, grip=True, key_near=False, wheel_speed=1.2, wheel_travel=6.0)
     assert not b.ever_locked and b.state == "DRIVE", "restarted while being pushed"
     b = Bench()
@@ -144,25 +144,15 @@ def test_never_locks_while_the_parent_is_pushing(extra):
     assert not b.ever_locked
 
 
-def test_a_hand_slipping_off_for_a_moment_changes_nothing():
-    b = Bench().run(1, grip=True, key_near=True)
-    for _ in range(20):
-        b.run(0.4, grip=False, key_near=True, wheel_speed=1.2).run(0.3, grip=True, key_near=True, wheel_speed=1.2)
-    assert not b.ever_locked and b.state == "DRIVE"
-
-
-@pytest.mark.parametrize("cause", ["footsteps", "remote", "sensor"])
-def test_pins_wait_until_the_wheels_are_slow(cause):
+@pytest.mark.parametrize("cause", ["footsteps", "remote", "sensor", "battery"])
+def test_with_no_hand_on_it_every_reason_brakes_at_once(cause):
     b = Bench([visitor(delay=0.5)] if cause == "footsteps" else [])
     b.run(1, grip=True, key_near=True)
     if cause == "sensor":
         b.scanning = False
-    kw = {"remote_lock": True} if cause == "remote" else {}
-    b.run(5.5, wheel_speed=0.9, **kw)
-    assert not b.ever_locked, "locked at 0.9 m/s"
-    assert b.log[-1][4], "should be sounding the buzzer instead"
-    b.run(0.2, wheel_speed=0.39, **kw)
-    assert b.ever_locked
+    kw = {"remote": {"remote_lock": True}, "battery": {"battery_low": True}}.get(cause, {})
+    b.run(5.5 if cause == "footsteps" else 0.8, wheel_speed=0.9, **kw)
+    assert b.ever_locked and b.reason == cause
 
 
 def test_other_reasons_to_lock_when_parked():
@@ -183,27 +173,27 @@ def test_silent_lidar_locks_a_parked_stroller():
     assert b.reason == "sensor" and b.ever_locked
 
 
-def test_stuck_pins_raise_a_fault_and_keep_trying():
-    b = Bench(pins_work=False).run(2).run(3, remote_lock=True)
+def test_stuck_brakes_raise_a_fault_and_keep_trying():
+    b = Bench(cams_work=False).run(2).run(3, remote_lock=True)
     assert b.state == "FAULT" and b.log[-1][3] and b.log[-1][4]
-    b.pins_work = True
+    b.cams_work = True
     b.run(0.5)
     assert b.state == "LOCKED" and not b.log[-1][4]
 
 
-def test_pins_knocked_out_are_driven_back_in():
+def test_brakes_knocked_off_are_put_back_on():
     b = Bench().run(2).run(1, remote_lock=True)
     assert b.state == "LOCKED"
-    b.cmd_t, b.pins = None, False
+    b.cmd_t, b.on = None, False
     b.run(0.04)
     assert b.state == "LOCKING"
     b.run(0.5)
     assert b.state == "LOCKED"
 
 
-def test_one_bad_pin_sensor_at_power_on_does_not_lock_at_speed():
+def test_one_bad_brake_sensor_at_power_on_does_not_lock_at_speed():
     b = Bench()
-    b.cmd_t, b.pins = -1000, True                                 # says "in" while the wheels turn
+    b.cmd_t, b.on = -1000, True                                 # says "in" while the wheels turn
     b.run(3, grip=True, wheel_speed=1.3)
     assert not b.ever_locked
 
@@ -229,25 +219,23 @@ def test_clock_wraps_without_a_glitch():
     assert not b.ever_locked and b.state == "WATCH"
 
 
-def test_the_light_tells_a_seated_pin_from_one_still_on_the_disc():
-    g = Guard()
-
-    def tick(ms, **kw):
-        if ms % 100 == 0:
-            g.scan(*EMPTY, ms)
-        return g.tick(ms, **kw)
-    for ms in range(0, 3000, 20):
-        o = tick(ms, pins_out=2)
-    assert not (o.lock or o.seated or o.attention)
-    for ms in range(3000, 6000, 20):
-        o = tick(ms, pins_out=2 * (ms < 3150), remote_lock=ms < 3100)       # both pins rest on the disc
-    assert o.lock and not o.seated and not o.buzzer
-    o = tick(6000, pins_in=1)
-    assert o.lock and o.seated
+def test_the_light_tells_standing_still_from_still_rolling():
+    b = Bench().run(1, grip=True, key_near=True, wheel_speed=1.0)
+    seen = []
+    for i in range(200):
+        b.t += 20
+        if b.t % 100 == 0:
+            b.g.scan(*EMPTY, b.t)
+        on = i > 25
+        o = b.g.tick(b.t, wheel_speed=1.0 if i < 60 else 0.0, wheel_travel=min(i, 60) * 0.02,
+                     brakes_on=2 * on, brakes_off=2 * (not on))
+        seen.append((i, o.lock, o.stopped))
+    assert not any(st for i, _, st in seen if i < 80)
+    assert all(lk and st for i, lk, st in seen if i > 90)
 
 
 def test_the_light_warns_while_pushing_without_locking():
-    for trouble in ("low battery", "covered window", "pin sensor"):
+    for trouble in ("low battery", "covered window", "brake sensor"):
         b = Bench().run(1, grip=True, key_near=True, wheel_speed=1.0)
         seen = []
         blank = (EMPTY[0], np.zeros(500))
@@ -256,7 +244,7 @@ def test_the_light_warns_while_pushing_without_locking():
             if b.t % 100 == 0:
                 b.g.scan(*(blank if trouble == "covered window" else EMPTY), b.t)
             o = b.g.tick(b.t, grip=True, key_near=True, wheel_speed=1.0, battery_low=trouble == "low battery",
-                         pins_out=1 if trouble == "pin sensor" else 2)
+                         brakes_off=1 if trouble == "brake sensor" else 2)
             seen.append(o.attention)
             assert not o.lock
         assert seen[-1], trouble

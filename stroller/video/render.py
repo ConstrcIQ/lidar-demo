@@ -1,6 +1,6 @@
 """Renders the film's pictures with Blender, from story.json and the CAD model.
 
-python render.py story.json stroller.json OUT_DIR [--shots pin,held] [--plates]
+python render.py story.json stroller.json OUT_DIR [--shots brake,held] [--plates]
                  [--size 1280x720] [--samples 12]
 
 There is no GPU here, so nothing is rendered twice. Every camera is locked off;
@@ -8,7 +8,7 @@ the slow push-ins are made in compose.py. --plates renders each shot's empty set
 depth; the normal run then renders only the patch around whatever moves, shadows
 included. compose.py puts the patches back and draws the scan on top.
 stroller.json is the CAD model as the 3D Builds page exports it with --built:
-every part's mesh, colour, material and joints, in mm, with the lock's cams at 0.
+every part's mesh, colour, material and joints, in mm, with the brakes off.
 """
 import argparse
 import base64
@@ -581,12 +581,18 @@ class Figure:
 FINISH = [
     ("sheepskin", (1.0, 0, .9)), ("wool", (1.0, 0, .9)), ("leather", (.42, 0, .1)), ("reflect", (.22, .6, 0)), ("quilt", (.8, 0, .4)),  # by what the CAD says a part is made of: roughness, metallic, sheen
     ("rubber", (.85, 0, 0)), ("canvas", (.92, 0, .5)), ("cotton", (.92, 0, .5)), ("webbing", (.85, 0, .3)),
-    ("silicone", (.65, 0, .1)), ("6061", (.34, .92, 0)), ("5754", (.42, .92, 0)), ("steel", (.28, 1.0, 0)),
+    ("silicone", (.65, 0, .1)), ("chrome", (.12, 1.0, 0)), ("polished", (.14, 1.0, 0)), ("spring", (.16, 1.0, 0)), ("enamel", (.30, 0, 0)), ("6061", (.34, .92, 0)), ("5754", (.42, .92, 0)), ("steel", (.28, 1.0, 0)),
     ("stainless", (.25, 1.0, 0)), ("bronze", (.35, 1.0, 0)), ("acrylic", (.35, 0, 0)),
 ]
-ROLLS = {"rear": ("rear_wheel", "rear_tyre", "lock_disc", "hub_cap", "rear_bearing", "disc_insert"),
-         "front": ("front_wheel", "front_tyre", "front_bearing")}
-PIN_TRAVEL = .009
+ROLLS = {"rear": ("rear_wheel", "rear_tyre", "tone_ring", "hub_cap", "brake_drum", "rear_bearing", "rear_core", "ring_screw"),
+         "front": ("front_wheel", "front_tyre", "front_bearing", "front_core")}
+# The brake, from the CAD model: the arm's axis and swing, the cam's axis and turn (y, z, degrees).
+ARM, CAM = (.297, .1785, 11.0), (.342, .2078, 130.0)
+SPRING_TOP = .304
+ON_ARM = ("brake_arm_", "brake_key_", "spring_lever_", "cam_roller_", "arm_magnet_")
+# Left out of the close-up, so that the brake shows.
+COVERS = ("chassis", "brake_housing", "brake_plate", "brake_board", "axle_", "motor_cable", "brake_cable", "housing_screw",
+          "plate_screw", "speed_", "basket", "body_strap", "c_spring", "wrist_strap")
 
 
 class Stroller:
@@ -613,14 +619,13 @@ class Stroller:
             ob.matrix_local = m
             self.parts[name], self.rest[name] = ob, m
         self.radius = {q: max(self.parts[q + "_tyre_l"].dimensions) / 2 for q in ROLLS}
+        self.top = max((self.rest[n] @ Vector(c)).z for n, o in self.parts.items() for c in o.bound_box)
         print("tyres", {q: round(v, 4) for q, v in self.radius.items()})
         self.light = material("light", TEAL, .4, emit=3)
         self.parts["light_ring"].data.materials[0] = self.light
-        self.ghost = material("ghost", "#b9ad97", .25, alpha=.13)
-        self.solid = {n: self.parts[n].data.materials[0] for n in self.parts 
-                      if n.startswith(("lock_housing", "rear_knuckle", "lock_pin", "gearmotor"))}
+        self.solid = {n: self.parts[n].data.materials[0] for n in self.parts if n.startswith("brake_shoe")}
         self.look = None
-        self.pin_hot = material("pin", "#ffb347", .3, .6, emit=.35)
+        self.hot = material("shoes", "#ffa23a", .4, 0, emit=.25)
 
     def turn(self, name, axis_point, axis, angle, slide=(0, 0, 0)):
         c = Vector(axis_point)
@@ -634,22 +639,30 @@ class Stroller:
                 if n.startswith(names):
                     c = self.rest[end + "_tyre_l"].translation     # all four turn about x
                     self.turn(n, c, "X", q["rolled"] / r)
-        for side, sg in (("l", 1), ("r", -1)):
-            for n in ("lock_pin_", "knob_", "lock_spring_", "pin_magnet_"):
-                self.turn(n + side, (0, 0, 0), "X", 0, (sg * PIN_TRAVEL * q["pin"], 0, 0))
-            self.turn("lock_cam_" + side, (sg * .155, .380, .125), "Y", sg * math.pi * q["pin"])
-            self.parts["disc_guard_" + side].hide_render = shot == "pin"
-        self.turn("lidar_head", (0, 0, .27), "Z", -seconds * 2 * math.pi * 1.3)
+        for side in "lr":
+            cam = CAM[2] * q["brake"]
+            on = min(1.0, max(0.0, (cam - 22) / 45))          # the lever drops off the cam's nose
+            for n in self.parts:
+                if n.startswith(ON_ARM) and side in n.split("_")[2:]:
+                    self.turn(n, (0, *ARM[:2]), "X", math.radians(ARM[2]) * on)
+            self.turn("brake_cam_" + side, (0, *CAM[:2]), "X", math.radians(cam))
+            lift = math.radians(ARM[2]) * on * .075                     # the spring pulls the lever up to its peg
+            k = 1 - lift / (SPRING_TOP - .189)
+            self.parts["brake_spring_" + side].matrix_local = (Matrix.Translation((0, 0, SPRING_TOP)) @ Matrix.Diagonal((1, 1, k, 1)) @
+                                                               Matrix.Translation((0, 0, -SPRING_TOP)) @ self.rest["brake_spring_" + side])
+        self.turn("lidar_head", (0, 0, .34), "Z", -seconds * 2 * math.pi * 1.3)
         # Touching a material makes Cycles rebuild it, so only when it changes.
         color, power = {"LOCKING": (AMBER, 7), "LOCKED": (AMBER, 7), "FAULT": (RED, 9),
                         "DRIVE": (WHITE, 5)}.get(q["state"], (TEAL, 4))
-        look = (shot == "pin", color)
+        look = (shot == "brake", color, q["brake"] > .9)
         if look == self.look:
             return
         self.look = look
         for n, m in self.solid.items():
-            see = self.pin_hot if n.startswith("lock_pin") else self.ghost
-            self.parts[n].data.materials[0] = see if shot == "pin" else m
+            self.parts[n].data.materials[0] = self.hot if shot == "brake" and q["brake"] > .9 else m
+        for n, ob in self.parts.items():
+            if n.startswith(COVERS):
+                ob.hide_render = shot == "brake"
         b = self.light.node_tree.nodes["Principled BSDF"].inputs
         b["Base Color"].default_value = b["Emission Color"].default_value = (*color, 1)
         b["Emission Strength"].default_value = power
@@ -659,12 +672,13 @@ class Stroller:
 
 CAMS = {  # position, target, lens, f-stop
     "title": ((-2.35, -3.15, .98), (-.42, -.02, .60), 40, 4.0),
-    "scan": ((-1.95, 1.60, .70), (.05, -.05, .29), 32, 5.6),
+    "scan": ((-2.25, 1.85, .82), (.02, .02, .46), 30, 5.6),
     "pass": ((2.65, -4.15, 1.72), (-.05, 1.0, .60), 31, 8.0),
     "approach": ((-2.80, -1.45, 1.30), (.22, 1.32, .62), 29, 8.0),
-    "pin": ((.088, .590, .247), (.202, .367, .122), 40, 13.0),
-    "held": ((-2.80, -.35, 1.32), (0, .80, .90), 32, 5.6),
+    "brake": ((-.010, .270, .265), (.245, .328, .182), 36, 13.0),
+    "held": ((-3.05, -.35, 1.36), (0, .62, .80), 28, 5.6),
     "release": ((3.05, .95, 1.20), (0, -.25, .72), 27, 6.3),
+    "letgo": ((3.75, -3.55, 1.05), (-.10, -3.05, .62), 27, 6.3),
 }
 
 
@@ -682,19 +696,18 @@ SUN = Matrix.Rotation(math.radians(28), 3, "Z") @ Matrix.Rotation(math.radians(5
 def moving_points(q, shot, relit):
     """World points whose picture, or shadow, may differ from the empty set."""
     pts = []
-    if shot == "pin":
-        return [Vector((x, y, z)) for x in (.085, .222) for y in (.350, .420) for z in (.098, .152)]
+    if shot == "brake":
+        return [Vector((x, y, z)) for x in (.19, .29) for y in (.26, .41) for z in (.115, .32)]
     for d in q["people"].values():
         for p, r in ([(d["head"], .16), (d["neck"], .22), (d["chest"], .22), (d["pelvis"], .22)] +
                      [(g[k], .16) for g in d["legs"] for k in ("knee", "ankle")] +
                      [(a[k], .16) for a in d["arms"] for k in ("elbow", "hand")]):
             pts += [Vector(p) + Vector((i * r, j * r, k * r)) for i in (-1, 1) for j in (-1, 1) for k in (-1, 1)]
     if q["rolled"] > 0:
-        y = -q["rolled"]
-        pts += [Vector((i, y + j, k)) for i in (-.32, .32) for j in (-.50, .66) for k in (0, 1.10)]
-        pts += [Vector((i, j, k)) for i in (-.32, .32) for j in (-.50, .66) for k in (0, 1.10)]
+        for y in {-q["rolled"], 0.0 if shot != "letgo" else -q["rolled"]}:
+            pts += [Vector((i, y + j, k)) for i in (-.34, .34) for j in (-.58, .80) for k in (0, 1.20)]
     elif relit:                                          # the light ring on the handle
-        pts += [Vector((i, .59 + j, 1.03 + k)) for i in (-.07, .07) for j in (-.05, .05) for k in (-.04, .04)]
+        pts += [Vector((i, .69 + j, 1.04 + k)) for i in (-.07, .07) for j in (-.05, .05) for k in (-.04, .04)]
     out = []
     for p in pts:
         p.z = max(p.z, 0)
@@ -731,7 +744,7 @@ def main():
     def pose(i):
         q = STORY["frames"][i]
         for n, fig in figs.items():
-            on = n in q["people"] and q["shot"] not in ("title", "scan", "pin")
+            on = n in q["people"] and q["shot"] not in ("title", "scan", "brake")
             fig.show(on and not A.plates)
             if on:
                 fig.pose(q["people"][n])
@@ -751,6 +764,9 @@ def main():
             pose(first[shot])
             if shot == "release":
                 cad.root.location.y = 0
+            for n, ob in cad.parts.items():              # there it rolls through an empty square
+                gone = shot == "letgo" or shot == "brake" and n.startswith(COVERS)
+                ob.hide_render = ob.hide_viewport = gone          # in the picture, and for the depth rays
             r.filepath = str(OUT / f"plate_{shot}.png")
             bpy.ops.render.render(write_still=True)
             # Depth, from rays rather than a pass: exact, and no compositor needed.

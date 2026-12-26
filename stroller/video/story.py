@@ -19,8 +19,10 @@ from guard import REASONS, STATES, Guard                      # noqa: E402
 from lidar import Lidar, box_walls                            # noqa: E402
 
 FPS = 24
-HANDLE = (0.59, 1.009)          # y and z of the push bar
-PIN_TIME = 0.15
+HANDLE = (0.68, 1.020)          # y and z of the push bar
+CAM_TIME = 0.15                 # from the command to the brake shoes pressing
+GRIP = 0.12 + 0.015             # what braked wheels give on trodden snow, in g
+RING = math.pi * 0.312 / 36     # m of roll from one slot of the wheel's ring to the next
 
 # What stands around the stroller: seen by the LiDAR and built by the renderer.
 BENCH = (-3.35, 0.9)            # its long side runs along y
@@ -43,11 +45,12 @@ def scenery():
 # ---- cast -------------------------------------------------------------------
 
 passer = Walker(Path([(-6.5, 2.75), (6.5, 2.35)], 1.35, delay=6.0), height=1.70, shin_r=0.075, phase=0.2)
-stranger = Walker(Path([(2.3, 7.4), (0.05, 1.12), (2.6, 3.4), (5.5, 6.5)], 1.25,
+stranger = Walker(Path([(2.3, 7.4), (0.05, 1.21), (2.6, 3.4), (5.5, 6.5)], 1.25,
                        pauses={1: 5.0}, delay=16.0), height=1.80, shin_r=0.078, phase=0.6)
 PARENT_STOP = 2
-parent = Walker(Path([(-2.6, 6.2), (0.0, 2.5), (0.0, 1.08), (0.0, -9.0)], 1.15,
-                     pauses={PARENT_STOP: 1.6}, delay=33.0), height=1.70, shin_r=0.072, phase=0.1)
+PARENT_HALT = 3                 # stops walking here, and lets go a moment before
+parent = Walker(Path([(-2.6, 6.2), (0.0, 2.5), (0.0, 1.17), (0.0, -1.9), (0.0, -2.8)], 1.15,
+                     pauses={PARENT_STOP: 1.6, PARENT_HALT: 3.4}, delay=33.0), height=1.70, shin_r=0.072, phase=0.1)
 CAST = {"passer": passer, "stranger": stranger, "parent": parent}
 
 
@@ -61,11 +64,21 @@ def stop_times(w, i):
 S_IN, S_OUT = stop_times(stranger, 1)
 P_IN, P_OUT = stop_times(parent, PARENT_STOP)
 PARENT_S = sum(seg[1] for seg in parent.path.seg[:PARENT_STOP])
+LET_GO = stop_times(parent, PARENT_HALT)[0] - 0.45
+ALONE = {}                      # how far it has rolled at each tick after that
 
 
 def rolled(t):
-    """How far the parent has pushed the stroller, towards -y."""
-    return max(0.0, parent.path.s(t) - PARENT_S) if t > P_IN else 0.0
+    """How far the stroller has rolled, towards -y. The parent pushes it until
+    LET_GO. After that it rolls by itself, until the firmware brakes it."""
+    if t <= P_IN:
+        return 0.0
+    if t <= LET_GO or not ALONE:
+        return max(0.0, parent.path.s(min(t, LET_GO)) - PARENT_S)
+    k = min(t * 50, max(ALONE))
+    a = max(math.floor(k), min(ALONE))
+    b = min(a + 1, max(ALONE))
+    return ALONE[a] + (ALONE[b] - ALONE[a]) * min(max(k - a, 0.0), 1.0)
 
 
 def grip_amount(name, t):
@@ -73,7 +86,7 @@ def grip_amount(name, t):
     if name == "stranger":
         a, b = S_IN + 0.5, S_OUT - 0.9
     elif name == "parent":
-        a, b = P_IN - 0.1, 1e9
+        a, b = P_IN - 0.1, LET_GO + 0.58
     else:
         return 0.0
     up = min(1.0, max(0.0, (t - a) / 0.6))
@@ -181,7 +194,17 @@ def pose(name, w, t):
 
 # ---- the event --------------------------------------------------------------
 
-def run_event(end=43.0):
+class Seen:
+    """Somebody as the LiDAR sees them from a stroller that has rolled on."""
+
+    def __init__(self, who, by):
+        self.who, self.by = who, by
+
+    def slices(self, t):
+        return [(x, y + self.by, *rest) for x, y, *rest in self.who.slices(t)]
+
+
+def run_event(end=46.0):
     rng = np.random.default_rng(11)
     lidar, g = Lidar(rng, snow=SNOW, weather=np.random.default_rng(12)), Guard()
     walls, posts = scenery()
@@ -191,29 +214,35 @@ def run_event(end=43.0):
         t = i * 0.02
         ms = (i + 200) * 20
         if i % 5 == 0:
-            moved = rolled(t)
-            if moved == 0:
-                a, r = lidar.scan(t, clear, walls, posts)
-                g.scan(a, r, ms)
-                ok = (r > 0.03) & (r < 7)
-                scan = [[round(float(q * math.cos(b)), 3), round(float(q * math.sin(b)), 3)]
-                        for b, q in zip(a[ok], r[ok])]
-            else:
-                g.scan(*lidar.scan(t, [], []), ms)
-        v = (rolled(t + 0.02) - rolled(t - 0.02)) / 0.04
+            by = rolled(t)
+            a, r = lidar.scan(t, [Seen(w, by) for w in clear], [(p, q + by, u, w + by) for p, q, u, w in walls],
+                              [(x, y + by, *rest) for x, y, *rest in posts])
+            g.scan(a, r, ms)
+            ok = (r > 0.03) & (r < 7)
+            scan = [[round(float(q * math.cos(b)), 3), round(float(q * math.sin(b)), 3)]
+                    for b, q in zip(a[ok], r[ok])]
+        on = cmd is not None and t - cmd >= CAM_TIME
+        if t > LET_GO:                                         # nobody holds it now
+            if not ALONE:
+                ALONE[i - 1], speed = rolled(LET_GO), 1.15
+            speed = max(0.0, speed - 9.81 * (GRIP if on else 0.015) * 0.02)
+            ALONE[i] = ALONE[i - 1] + speed * 0.02
+            v = speed
+        else:
+            v = (rolled(t + 0.02) - rolled(t - 0.02)) / 0.04
         s_grip, p_grip = grip_amount("stranger", t) > 0.97, grip_amount("parent", t) > 0.97
-        pins = cmd is not None and t - cmd >= PIN_TIME
         since = since if p_grip and since is not None else t if p_grip else None
         press = since is not None and 0.2 <= t - since < 0.9    # a thumb on the lock button
         o = g.tick(ms, grip=s_grip or p_grip, key_near=t > P_IN - 3, button=press,
-                   pins_in=2 * pins, pins_out=2 * (not pins), wheel_speed=v, wheel_travel=rolled(t))
+                   brakes_on=2 * on, brakes_off=2 * (not on), wheel_speed=v,
+                   wheel_travel=math.floor(rolled(t) / RING) * RING)
         if o.lock and cmd is None:
             cmd = t
         if not o.lock:
             cmd = None
         best = min(g.tracks, key=lambda q: q.dist, default=None)
         rows.append(dict(t=t, state=STATES[o.state], reason=REASONS[o.reason], lock=bool(o.lock),
-                         cmd=cmd, scan=scan,
+                         stopped=bool(o.stopped), buzzer=bool(o.buzzer), cmd=cmd, scan=scan,
                          tracks=[dict(id=q.id, pos=[q.pos.x, q.pos.y], vel=[q.vel.x, q.vel.y],
                                       steps=q.steps, closing=q.closing_steps, dist=q.dist, threat=bool(q.threat),
                                       feet=[[q.foot[j].x, q.foot[j].y] for j in range(q.foot_n)])
@@ -225,6 +254,8 @@ def run_event(end=43.0):
 ROWS = run_event()
 LOCK_T = next(r["t"] for r in ROWS if r["lock"])
 FREE_T = next(r["t"] for r in ROWS if r["t"] > LOCK_T and not r["lock"])
+BRAKE_T = next(r["t"] for r in ROWS if r["t"] > LET_GO and r["lock"])
+HALT_T = next(r["t"] for r in ROWS if r["t"] > BRAKE_T and r["stopped"])
 
 # ---- shots: (name, seconds of film, event time at start, event seconds per film second)
 
@@ -233,9 +264,10 @@ SHOTS = [
     ("scan", 5.5, 1.5, 1.0),
     ("pass", 5.5, 8.4, 1.0),
     ("approach", 6.0, LOCK_T - 3.9, 1.0),
-    ("pin", 4.0, LOCK_T - 0.10, 0.09),
+    ("brake", 4.0, LOCK_T - 0.08, 0.08),
     ("held", 4.0, S_IN + 0.25, 1.0),
-    ("release", 6.5, P_IN - 1.5, 1.0),
+    ("release", 5.0, P_IN - 1.0, 1.0),
+    ("letgo", 6.0, LET_GO - 1.5, 1.0),
 ]
 
 
@@ -251,17 +283,20 @@ def main():
             r = row_at(t)
             people = {n: pose(n, w, t) for n, w in CAST.items()
                       if w.path.t0 - 0.2 < t < w.path.t_end and max(map(abs, w.body(t)[:2])) < 7.5}
-            pin = 0.0
+            brake = 0.0
             if r["cmd"] is not None:
-                pin = smooth(min(1.0, max(0.0, (t - r["cmd"]) / PIN_TIME)))
-            elif FREE_T <= t < FREE_T + PIN_TIME:
-                pin = 1 - smooth((t - FREE_T) / PIN_TIME)
-            frames.append(dict(shot=name, k=k, n=round(secs * FPS), t=t, people=people, pin=pin,
-                               rolled=rolled(t), **{q: r[q] for q in ("state", "reason", "scan", "tracks", "nearest")}))
+                brake = smooth(min(1.0, max(0.0, (t - r["cmd"]) / CAM_TIME)))
+            elif FREE_T <= t < FREE_T + CAM_TIME:
+                brake = 1 - smooth((t - FREE_T) / CAM_TIME)
+            frames.append(dict(shot=name, k=k, n=round(secs * FPS), t=t, people=people, brake=brake, rolled=rolled(t),
+                               **{q: r[q] for q in ("state", "reason", "stopped", "buzzer", "scan", "tracks", "nearest")}))
     json.dump(dict(fps=FPS, frames=frames, lock_t=LOCK_T, free_t=FREE_T,
+                   stopped_in=rolled(HALT_T) - rolled(LET_GO),
                    scenery=dict(bench=BENCH, lamp=LAMP, trees=TREES, spruce=SPRUCE, square=SQUARE)), open(sys.argv[1], "w"))
     print(f"{len(frames)} frames, {len(frames)/FPS:.1f} s; stranger stops {S_IN:.2f}, lock at {LOCK_T:.2f} "
           f"({row_at(LOCK_T)['reason']}), parent stops {P_IN:.2f}, free at {FREE_T:.2f}, rolls {P_OUT:.2f}")
+    print(f"lets go at {LET_GO:.2f} doing {(rolled(LET_GO) - rolled(LET_GO - .1)) / .1:.2f} m/s, brakes {BRAKE_T:.2f} "
+          f"({row_at(BRAKE_T)['reason']}), stands {HALT_T:.2f} after {rolled(HALT_T) - rolled(LET_GO):.2f} m")
     last = None
     for r in ROWS:
         if r["state"] != last:
