@@ -334,8 +334,8 @@ def end_card(c, k, base):
     a = ease((k - 6) / 14)
     w = RESULTS["snow"]
     good, late, free, others = (w[x] for x in ("in_time", "approaches", "stayed_free", "others"))
-    for j, (big, line) in enumerate(((f"{100 * good / late:.1f}%", "of people walking up: brakes on in time"),
-                                     (f"{100 * (others - free) / others:.1f}%", "of other situations: brakes on for nothing"))):
+    for j, (big, line) in enumerate(((f"{100 * good / late:.1f}%", "of people walking up: braked in time"),
+                                     (f"{100 * (others - free) / others:.1f}%", "of other situations: braked without need"))):
         b = ease((k - 10 - 9 * j) / 14)
         y = 360 + j * 200
         c.drawString(big, 160, y, font(132, True), paint(PAPER if j else AMBER, b))

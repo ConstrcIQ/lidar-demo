@@ -97,7 +97,7 @@ Braked too hard while it rolls backwards, a pram tips over. Braked too softly, i
 | 8.5 N·m, as first drawn | 26% | 0.26 g | 71% | 91% | 116% |
 | 14 N·m | 43%, but the tyres slide first | 0.44 g | 118% | 151% | 192% |
 
-An earlier version had 8.5 N·m from its springs and up to 11 more from a hand brake on the same arms. Together that was far past tipping if it rolled backwards on dry ground. Now one spring does all the braking. The pedal and the motor only let it go, so neither can add to it. The pedal sits close to the axle, so on level ground it takes about 800 N on its rear edge to tip the empty pram, and 1,100 N with a 4 kg baby in it. Further back, 340 N would have done it. A bag on the handle lowers the tipping limit, so nothing may hang there.
+An earlier version had 8.5 N·m from its springs and up to 11 more from a hand brake on the same arms. Together that was far past tipping if it rolled backwards on dry ground. Now one spring does all the braking. The pedal and the motor only let it go, so neither can add to it. The pedal sits close to the axle, so on level ground it takes about 800 N on its rear edge to tip the empty pram, and 1,100 N with a 4 kg baby in it. Further back, 340 N would have done it. A heel can drop about 37° before it rests on the brake unit behind the pedal. A bag on the handle lowers the tipping limit, so nothing may hang there.
 
 The cables rub, which may bring 7 N·m down to 5.5 or 6.5. So it is set by measuring: each tyre should start to turn at about 40 N, and at 35 to 48 N.
 
@@ -125,7 +125,7 @@ Roll after letting go at 1.2 m/s, longest of 10:
 
 The lever was the better brake for slowing down, but the button on the handle already does that. It cost two loose cables in plain sight, and it could add its force to the spring's. The pedal turns the same cam as the motor, so it can't.
 
-The firmware sees that both brakes went on without being told, and from then on it counts as locked. Without that rule the motor would have taken the brakes off again.
+It takes about 65 to 80 N to press, by hand calculation. The firmware sees that both brakes went on without being told, and from then on it counts as locked. Without that rule the motor would have taken the brakes off again.
 
 ## 6. Noticing people
 
