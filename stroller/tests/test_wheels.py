@@ -13,8 +13,8 @@ FRAME = Lidar(np.random.default_rng(0)).scan(0, [], [])     # nothing in sight b
 WHEEL, SLOTS, MASS = 0.312, 36, 42.0
 PITCH = math.pi * WHEEL / SLOTS             # roll from one slot of the ring to the next
 CAM_TIME = 0.15                             # from the command to the shoes pressing, assumed
-TORQUE = 8.5                                # N m each, what the brake springs are set to
-HOLD = 2 * TORQUE / (WHEEL / 2) / MASS / 9.81               # in g, both brakes: 0.26
+TORQUE = 7.0                                # N m each, what the brake springs are set to
+HOLD = 2 * TORQUE / (WHEEL / 2) / MASS / 9.81               # in g, both brakes: 0.22
 WET, SNOW = 0.21, 0.12                      # what the tyres give, in g: wet ground, packed snow
 DRAG = 0.015
 
@@ -29,6 +29,7 @@ class Rolling:
         self.wheels, self.cmd, self.works = [Wheel(), Wheel()], None, works
         self.each = min(HOLD * torque, grab) / 2                 # g per braked wheel
         self.log, self.remote, self.button, self.key = [], False, False, True
+        self.stuck, self.sensors = False, (True, True)           # a grip strip that always feels a hand
 
     @property
     def on(self):
@@ -45,7 +46,7 @@ class Rolling:
         self.t += dt
         ms = C.c_uint32(round(self.t * 1000))
         for i, w in enumerate(self.wheels):
-            if math.floor((self.x + self.edge[i]) / PITCH) != math.floor((old + self.edge[i]) / PITCH):
+            if self.sensors[i] and math.floor((self.x + self.edge[i]) / PITCH) != math.floor((old + self.edge[i]) / PITCH):
                 lib().fg_wheel_pulse(C.byref(w), ms)
         if round(self.t / dt) % 10 == 0:                          # 50 Hz
             speed = max(lib().fg_wheel_speed(C.byref(w), ms) for w in self.wheels)
@@ -53,12 +54,13 @@ class Rolling:
             if round(self.t / dt) % 50 == 0:
                 self.g.scan(*FRAME, ms.value)
             on = sum(self.on)
-            o = self.g.tick(ms.value, grip=hand, key_near=hand and self.key, remote_lock=self.remote,
+            silent = lib().fg_wheel_silent(C.byref(self.wheels[0]), C.byref(self.wheels[1]))
+            o = self.g.tick(ms.value, grip=hand or self.stuck, wheel_silent=silent, key_near=hand and self.key, remote_lock=self.remote,
                             button=self.button, wheel_speed=speed, wheel_travel=travel,
                             brakes_on=on, brakes_off=0 if on else 2)
             self.cmd = (self.cmd if self.cmd is not None else self.t) if o.lock else None
             self.out = o
-            self.log.append((STATES[o.state], REASONS[o.reason], o.lock, o.buzzer, o.stopped))
+            self.log.append((STATES[o.state], REASONS[o.reason], o.lock, o.buzzer, o.stopped, o.attention))
 
     def run(self, seconds, hand=False, push=None):
         for _ in range(round(seconds / 0.002)):
@@ -83,7 +85,7 @@ def test_let_go_on_a_slope_it_stops_itself(slope):
         assert far < 0.09 + v1 * 0.2 + v1 ** 2 / (2 * 9.81 * (WET + DRAG - slope)) + 0.03, (seed, far)
 
 
-@pytest.mark.parametrize("pace", [0.3, 0.6, 1.2, 1.8, 3.0])
+@pytest.mark.parametrize("pace", [0.3, 0.6, 1.2, 1.8, 2.8])
 @pytest.mark.parametrize("slope,grab", [(0.0, WET), (0.05, WET), (0.10, WET), (0.10, 0.3), (0.05, SNOW)])
 def test_let_go_while_walking_or_running_it_stops_itself(pace, slope, grab):
     for seed in range(8):
@@ -169,6 +171,87 @@ def test_a_hand_that_slips_for_a_fifth_of_a_second_changes_nothing():
     for _ in range(20):
         b.run(0.2, hand=False, push=1.2).run(0.4, hand=True, push=1.2)
     assert not any(e[2] for e in b.log)
+
+
+@pytest.mark.parametrize("slope,grab", [(0.03, WET), (0.05, WET), (0.10, WET), (0.05, SNOW)])
+def test_a_grip_strip_that_always_feels_a_hand_cannot_let_it_run_away(slope, grab):
+    """Shrunken leather, ice or a muff on the handle. Letting go is not noticed, so speed has to tell."""
+    for seed in range(8):
+        b = Rolling(slope, seed, v=1.2, grab=grab)
+        b.stuck = True
+        b.run(1, hand=True, push=1.2)
+        top = 0
+        for _ in range(1200):
+            b.run(0.02)
+            top = max(top, b.v)
+        assert top < 3.6 and b.v == 0, (seed, top, b.v)
+        assert any(e[1] == "fast" for e in b.log) and b.log[-1][4]
+
+
+def test_a_stuck_grip_is_only_freed_the_loud_way_and_stays_red():
+    b = Rolling(0.05, 1).run(1, hand=True, push=0.0)
+    b.stuck = b.button = True
+    b.run(0.3, hand=True, push=0.0)
+    b.button = False
+    b.run(30, hand=True)
+    assert b.log[-1][0] == "LOCKED" and not b.log[-1][5]
+    b.run(32)
+    assert b.log[-1][5], "red a minute after it locked"
+    b.button = True
+    b.run(2, hand=True)
+    assert b.log[-1][0] == "LOCKED" and b.log[-1][3], "the usual press only buzzes"
+    b.run(8.5, hand=True, push=0.0)
+    b.button = False
+    b.run(3, hand=True, push=1.0)
+    assert b.log[-1][0] == "DRIVE" and b.log[-1][3] and b.log[-1][5]
+    b.stuck = False                                               # it dried
+    b.run(0.4, push=1.0)
+    n = len(b.log)
+    b.run(4)
+    assert b.log[-1][0] == "LOCKED" and not b.log[-1][5]
+
+
+def test_running_with_it_buzzes_first_and_brakes_above_three_metres_a_second():
+    for seed in range(6):
+        b = Rolling(0, seed, v=2.3).run(6, hand=True, push=2.3)
+        assert not any(e[2] or e[3] for e in b.log)
+        b.run(6, hand=True, push=2.75)
+        assert not any(e[2] for e in b.log) and b.log[-1][3]
+        b.run(1, hand=True, push=3.3)
+        assert b.log[-1][1] == "fast" and b.log[-1][2]
+
+
+@pytest.mark.parametrize("dead", [0, 1])
+def test_one_dead_wheel_sensor_is_told_and_brakes_once_let_go(dead):
+    b = Rolling(0, 2, v=1.0)
+    b.sensors = (dead == 1, dead == 0)
+    b.run(2.8, hand=True, push=1.0)
+    assert not any(e[5] or e[3] for e in b.log)
+    b.run(1, hand=True, push=1.0)
+    assert b.log[-1][5] and b.log[-1][3] and not b.log[-1][2]
+    b.run(3)
+    assert b.v == 0 and b.log[-1][0] == "LOCKED"
+
+
+def test_turning_on_the_spot_is_not_a_dead_sensor():
+    b = Rolling(0, 2, v=0.5)
+    for i in range(6):                                            # one wheel stands, the other goes 2.6 m round it
+        b.sensors = (i % 2 == 0, i % 2 == 1)
+        b.run(5.2, hand=True, push=0.5)
+    assert not any(e[5] or e[3] for e in b.log)
+
+
+@pytest.mark.parametrize("hand", [False, True])
+def test_after_a_crash_the_program_picks_up_where_the_watchdog_left_it(hand):
+    """The watchdog has put the brakes on and restarted the controller while it rolls."""
+    b = Rolling(0.05, 3, v=1.2).run(1, hand=True, push=1.2)
+    b.g, b.cmd = Guard(), b.t - 1
+    b.wheels = [Wheel(), Wheel()]
+    b.run(4, hand=hand)
+    if hand:
+        assert b.log[-1][0] in ("DRIVE", "LOCKED")
+    else:
+        assert b.v == 0 and b.log[-1][0] == "LOCKED"
 
 
 def street(t):

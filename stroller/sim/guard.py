@@ -9,7 +9,7 @@ import numpy as np
 CORE = pathlib.Path(__file__).resolve().parent.parent / "firmware" / "core"
 STATES = ["DRIVE", "SETTLE", "WATCH", "LOCKING", "LOCKED", "FAULT"]
 REASONS = ["", "footsteps", "collision", "touch", "tamper", "moved", "sensor", "battery", "remote",
-           "button", "restart", "idle"]
+           "button", "restart", "idle", "fast"]
 
 
 class Point(C.Structure):
@@ -28,20 +28,21 @@ class Config(C.Structure):
             "run_speed", "min_speed", "miss_distance", "arrive_time", "near_distance",
             "touch_distance", "collide_time", "aim_spread", "snow_on")] + [("blocked_max", C.c_int)] + [
         (n, C.c_float) for n in (
-            "still_speed", "turning_speed", "creep_distance", "slip_distance")] + [
+            "still_speed", "turning_speed", "creep_distance", "slip_distance", "buzz_speed", "too_fast")] + [
         (n, C.c_uint32) for n in ("grip_on_ms", "grip_off_ms", "settle_ms",
                                   "button_lock_ms", "button_free_ms", "override_ms",
                                   "idle_free_ms", "start_ms", "alone_ms", "idle_ms",
-                                  "stop_ms", "scan_timeout_ms", "brake_timeout_ms")]
+                                  "stop_ms", "pace_ms", "scan_timeout_ms", "brake_timeout_ms")]
 
 
 class Inputs(C.Structure):
     _fields_ = [(n, C.c_bool) for n in ("grip", "key_near", "button", "remote_lock", "battery_low")] + [
-        ("brakes_on", C.c_uint8), ("brakes_off", C.c_uint8), ("wheel_speed", C.c_float), ("wheel_travel", C.c_float)]
+        ("brakes_on", C.c_uint8), ("brakes_off", C.c_uint8), ("wheel_speed", C.c_float), ("wheel_travel", C.c_float),
+        ("wheel_silent", C.c_bool)]
 
 
 class Wheel(C.Structure):
-    _fields_ = [("count", C.c_uint32), ("last_ms", C.c_uint32), ("gap_ms", C.c_uint32)]
+    _fields_ = [(n, C.c_uint32) for n in ("count", "last_ms", "gap_ms", "seen", "other")]
 
 
 class Outputs(C.Structure):
@@ -81,6 +82,7 @@ def build():
     lib.fg_tick.restype = Outputs
     lib.stl19p_crc.restype = C.c_uint8
     lib.fg_wheel_speed.restype = lib.fg_wheel_travel.restype = C.c_float
+    lib.fg_wheel_silent.restype = C.c_bool
     lib.shim_tracks.restype = C.POINTER(Track)
     lib.fg_outline_distance.restype = C.c_float
     lib.fg_outline_distance.argtypes = [C.POINTER(Config), Vec]
@@ -115,8 +117,9 @@ class Guard:
         self.l.fg_scan(self.mem, a.ctypes.data_as(C.POINTER(Point)), len(a), C.c_uint32(int(ms)))
 
     def tick(self, ms, grip=False, key_near=False, button=False, remote_lock=False, battery_low=False,
-             brakes_on=0, brakes_off=2, wheel_speed=0.0, wheel_travel=0.0):
-        i = Inputs(grip, key_near, button, remote_lock, battery_low, brakes_on, brakes_off, wheel_speed, wheel_travel)
+             brakes_on=0, brakes_off=2, wheel_speed=0.0, wheel_travel=0.0, wheel_silent=False):
+        i = Inputs(grip, key_near, button, remote_lock, battery_low, brakes_on, brakes_off, wheel_speed, wheel_travel,
+                   wheel_silent)
         return self.l.fg_tick(self.mem, C.byref(i), C.c_uint32(int(ms)))
 
     @property

@@ -66,6 +66,7 @@ typedef struct {
     float turning_speed;             /* a brake that is on can't turn so fast */
     float creep_distance;            /* rolling this far with no hand on it   */
     float slip_distance;             /* a held wheel must not turn this far   */
+    float buzz_speed, too_fast;      /* warns, then brakes, hand or no hand   */
     uint32_t grip_on_ms, grip_off_ms, settle_ms;
     uint32_t button_lock_ms;         /* a press this long locks               */
     uint32_t button_free_ms;         /* ...and frees, with grip and key       */
@@ -75,6 +76,7 @@ typedef struct {
     uint32_t alone_ms;               /* gripped but standing still, no key    */
     uint32_t idle_ms;                /* ...with the key: lock after this long */
     uint32_t stop_ms;                /* braked, it must stand still by then   */
+    uint32_t pace_ms;                /* pace is measured over this long       */
     uint32_t scan_timeout_ms, brake_timeout_ms;
 } fg_config;
 
@@ -99,7 +101,8 @@ typedef enum {
     FG_REMOTE,     /* lock button in the app                                  */
     FG_BUTTON,     /* lock button on the handle                               */
     FG_RESTART,    /* the brakes were already on when the power came on       */
-    FG_IDLE        /* stood still for long with a hand on it                  */
+    FG_IDLE,       /* stood still for long with a hand on it                  */
+    FG_FAST        /* rolling away, or running with it                        */
 } fg_reason;
 
 typedef struct {
@@ -112,6 +115,7 @@ typedef struct {
     uint8_t brakes_off;    /* how many hold their brake fully off             */
     float wheel_speed;     /* m/s, the faster rear wheel, see wheel.h         */
     float wheel_travel;    /* m, running total of that wheel, never goes down */
+    bool  wheel_silent;    /* one wheel's sensor is dead, see wheel.h         */
 } fg_inputs;
 
 typedef struct {
@@ -122,7 +126,7 @@ typedef struct {
     bool      buzzer;
     bool      stopped;     /* braked and standing still. Locked without it:
                               still rolling, so the light blinks              */
-    bool      attention;   /* LiDAR blind, battery low, a brake or wheel
+    bool      attention;   /* LiDAR blind, battery low, a brake, wheel or grip
                               sensor wrong, or sliding with the wheels held   */
 } fg_outputs;
 
@@ -173,6 +177,10 @@ typedef struct {
     bool       grip_raw, ticked, booted;
     bool       button_raw, button_used;     /* this press has done its job    */
     bool       stood;       /* has stood still since it was locked            */
+    bool       let_go;      /* the grip has read empty since it was locked    */
+    bool       grip_stuck;  /* freed although it never did                    */
+    float      pace, pace_from; /* m/s over pace_ms: steadier than wheel_speed */
+    uint32_t   lock_ms, pace_at_ms;
     uint8_t    retries;
 } fg_t;
 

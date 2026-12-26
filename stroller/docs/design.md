@@ -24,7 +24,7 @@ It stops the stroller from being wheeled away. It doesn't stop anyone from lifti
 
 | Winter does this | So the stroller has |
 |---|---|
-| Cold and wind | A deep body with high sides, a big round hood, a quilted apron to chest height, a sheepskin. The hood opening is never covered |
+| Cold and wind | A deep body with high sides, a big round hood, a quilted apron to chest height, a firm flat mattress with nothing loose on it. The hood opening is never covered |
 | Ruts, ridges of ice and cobbles | Large wheels, and a body that hangs in straps from steel springs |
 | Dark by four in the afternoon | Reflective piping on the hood, and a light ring on the handle |
 | Snow and slush under the wheels | Wide tyres with deep tread on solid foam, so they can't go flat |
@@ -76,25 +76,27 @@ There are two backstops that need no footsteps. Anything that would hit the stro
 
 The code is `fg_tick`. These rules come before anything the LiDAR says, and each has a test.
 
-- **While the parent pushes it, only the button and the lever brake it.** Losing the key signal, the LiDAR or the battery changes nothing but the light.
+- **While the parent pushes it, only the button, the lever and running brake it.** Losing the key signal, the LiDAR or the battery changes nothing but the light.
+- **It isn't made for running.** Above 2.5 m/s it buzzes, and above 3 m/s it brakes, hand or no hand. That also catches a stroller that rolls away while a stuck grip strip still feels a hand.
 - **With no hand on it, it brakes.** Once the hand has been gone for 0.3 seconds, 6 cm of rolling is enough, at any speed.
 - **It never lets go by itself.** On a slope, that would send it rolling.
-- **Letting go takes a hand, a key and a press.** A touch on the grip isn't enough, even with the parent's fob nearby, because that could be a brother or sister while the parent sits next to them. If the fob is dead, holding grip and button for ten seconds also works, with the buzzer sounding from the first second on.
+- **Letting go takes a hand, a key and a press.** A touch on the grip isn't enough, even with the parent's fob nearby, because that could be a brother or sister while the parent sits next to them. The grip must also have been empty once since it locked, which shows that it can still tell. If the fob is dead, holding grip and button for ten seconds also works, with the buzzer sounding from the first second on.
 - **It also locks** if somebody without the key grips the handle, if the LiDAR goes silent or its window is covered, if the battery is low or gone, or from the app.
-- **It doesn't trust the grip for ever.** A wet or broken grip sensor could feel a hand that isn't there. So it locks after standing still for a minute with a hand on it, or 15 seconds if the fob is gone too. After locking itself like that, it takes a 1.5 second press to release, so that a press meant to lock it doesn't set it free.
+- **It doesn't trust the grip for ever.** A wet or broken grip sensor could feel a hand that isn't there. So it locks after standing still for a minute with a hand on it, or 15 seconds if the fob is gone too. After locking itself like that, it takes a 1.5 second press to release, so that a press meant to lock it doesn't set it free. If the grip still hasn't been empty a minute after locking, the light turns red. Then only ten loud seconds free it, and it keeps buzzing until the grip reads empty, because letting go won't brake it.
 - **It checks that the brakes work.** The buzzer sounds and the light turns red if one brake doesn't go on, if the wheels still turn 3 seconds later, or if they turn more than 20 cm once it has stood still.
 - **It notices sliding.** If the wheels are held but the LiDAR sees the surroundings go by for three seconds, it sounds the buzzer and shows red.
-- **It doesn't take silent wheel sensors for standing still.** If the LiDAR sees the street go by for five seconds while both wheel sensors are quiet, it shows red and buzzes, and brakes when the hand lets go. This and the rule above need something to see, so they don't work between two bare walls.
+- **It doesn't take silent wheel sensors for standing still.** If the LiDAR sees the street go by for five seconds while both wheel sensors are quiet, it shows red and buzzes, and brakes when the hand lets go. This and the rule above need something to see, so they don't work between two bare walls. If only one sensor is quiet while the other wheel rolls 3 m, it does the same.
+- **It brakes if the program stops.** This part is a separate watchdog chip and not in this code. It restarts the controller, and if that doesn't help, it lets both brakes go on.
 - **A power cut changes nothing.** If the brakes are on when the power comes back, they stay on. If they are off, it first checks for half a second whether somebody is pushing. The motors don't move in that time.
-- **The light tells what it is doing.** Teal: watching. Blinking amber, with beeps: braking, but still rolling. Steady amber: locked and standing still. White: free to push. Red: brush the window, charge soon, and use the lever. Red with the buzzer: a fault, or sliding. No light: the battery is flat and the button is dead, so use the lever.
+- **The light tells what it is doing.** Teal: watching. Blinking amber, with beeps: braking, but still rolling. Steady amber: locked and standing still. White: free to push. Red: brush the window, dry the grip or charge soon, and use the lever. Red with the buzzer: a fault, or sliding. Teal doesn't mean braked, so press the button before letting go, every time. No light: the battery is flat and the button is dead, so use the lever.
 
-`tests/test_wheels.py` lets go of the handle on slopes and at speed, with the wheel sensor's coarse pulses and brakes that take time. How far it rolls is in [decisions.md](decisions.md#1-stopping-the-wheels). On dry or wet ground it stops from walking pace within 0.8 to 3.1 m, on slopes up to 15%. On packed snow it slides from 15%, and on ice from 5%. When the wheels slide, only holding on helps, so wear the wrist strap.
+`tests/test_wheels.py` lets go of the handle on slopes and at speed, with the wheel sensor's coarse pulses and brakes that take time. How far it rolls is in [decisions.md](decisions.md#1-stopping-the-wheels). On dry or wet ground it stops from walking pace within 0.9 to 3.1 m, on slopes up to 15%. On packed snow it slides from 15%, and on ice from 5%. When the wheels slide, only holding on helps, so wear the wrist strap.
 
 ## The brakes
 
 Each rear wheel has a sealed 70 mm drum brake in its hub, the kind that attendant wheelchairs use. A spring pulls the brake arm on. A small gearmotor turns a cam that either holds the spring back or lets it go. The cam stays where it is without power, so a flat battery leaves the brakes as they were. If the battery is pulled out, two capacitors are meant to keep everything running for about 10 seconds, long enough to brake once the hand is gone.
 
-The lever at the handle pulls the same brake arms through its own cable. It works even while the cam holds the spring back.
+The lever at the handle pulls the same brake arms through its own cable. It works even while the cam holds the spring back. Its cable pushes back on the spring lever, so spring and hand don't add up: the wheel gets whichever is stronger. Together they could have tipped the pram over backwards.
 
 | Signal | From | Why |
 |---|---|---|
@@ -131,21 +133,21 @@ An approach counts as right if the brakes were on before the person was within 0
 | A ball rolls up | Either | Locked 99.7% | | Locked 100% | | 1.16 m, 0.78 m |
 | A trolley rolls up | Either | Locked 100% | | Locked 100% | | 1.08 m, 0.58 m |
 
-Over all approaches in snow, **99.1%** were caught in time, and dry 99.6%. Over everything that should have been left alone, **0.8%** locked needlessly in snow, and 0.5% dry. The settings were fixed before these runs, on other seeds, and each set was scored once. Runners in snow are the weak spot: they give the fewest scans, and snow hides some of those. Crowds in snow come next.
+Over all approaches in snow, **99.1%** were caught in time, and dry 99.6%. Over everything that should have been left alone, **0.8%** locked needlessly in snow, and 0.5% dry. The settings were fixed before these runs, on other seeds, and each set was scored once. The brake rules changed after a later safety check, so the same runs were repeated as a check, with exactly the same results. Runners in snow are the weak spot: they give the fewest scans, and snow hides some of those. Crowds in snow come next.
 
 ## Limits
 
 - **Real snow, sunlight, rain, black trousers and glass are untested.** The model has snow and noise, but how a real STL-19P sees snowflakes is my guess. This is the biggest open question.
 - **Ice beats any brake.** In the model, held wheels slide on ice when it is let go at walking pace on a 5% slope, and from 8% even standing still. On packed snow they slide from 15%.
 - **A hand it can't feel brakes it.** If thick mittens defeat the strips in the handle, it stops while it is being pushed. That has to be tried with real mittens.
-- **An apron and sheepskin can get too warm.** Feel the child's neck, above all indoors. The cloth near the child's face must never be able to close, and it has to be flame-retardant.
+- **An apron and a deep body can get too warm.** Feel the child's neck, above all indoors. The cloth near the child's face must never be able to close, and it has to be flame-retardant.
 - **With a flat battery there is only the lever.**
 - **It looks at one height.** It misses anything that doesn't cross 34 cm, such as a crawling child or a step up.
 - **It can't tell who is coming.** Friends lock it as well as strangers, and so do most dogs and balls. That costs the parent one half-second press.
 - **The key works by distance.** While the parent is within about 2 m, anybody who holds the grip and presses the button can release it.
 - **A thief is slowed down, not stopped.** Ten seconds with the buzzer sounding frees it for anybody, because a dead fob must not strand a parent.
 - **It takes a metre or more to stop from walking pace.** Close to a road or steps that is too much, so hold on or brake first.
-- **The board software isn't written.** The core runs, but there are no drivers yet for the motor, Bluetooth pairing, buzzer or lights.
+- **The board software isn't written.** The core runs, but there are no drivers yet for the motors, fob pairing, watchdog, buzzer or lights. Until somebody has written and tested them, nothing brakes by itself.
 - **It isn't certified.** A stroller for sale has to meet standards such as EN 1888-1 in Europe, or [16 CFR part 1227](https://www.cpsc.gov/Business--Manufacturing/Business-Education/Business-Guidance/Carriages-and-Strollers) in the US. Nothing here has been checked against them.
 
 ## What to do next

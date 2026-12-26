@@ -324,9 +324,9 @@ def status(c, q, shot):
 
 def radar(c, q, marks, i, amount):
     """The same scan from above, as the firmware has it."""
-    # The passer leaves through the top right, so there the gauge sits lower down.
+    # Bottom right while somebody passes, top left while somebody comes up, clear of both and of the pram.
     R = 160 if q["shot"] == "pass" else 180
-    cx, cy, m = W - 96 - R, H - 56 - R if q["shot"] == "pass" else 160 + R, R / 4.6
+    cx, cy, m = (W - 96 - R, H - 56 - R, R / 4.6) if q["shot"] == "pass" else (96 + R, 160 + R, R / 4.6)
     c.save()
     c.drawCircle(cx, cy, R, paint(INK, .88 * amount))
     clip = skia.Path()
@@ -364,7 +364,10 @@ def radar(c, q, marks, i, amount):
         def left(words, face):                       # beside the low gauge, under the high one
             w = face.measureText(words)
             return cx - R - 30 - w if q["shot"] == "pass" else cx - w / 2
-        y = cy + 8 if q["shot"] == "pass" else cy + R + 54
+        y = cy + 8 if q["shot"] == "pass" else cy + R + 62
+        wide = max(f.measureText(d), g.measureText(s))
+        x = left(s, g) if wide == g.measureText(s) else left(d, f)
+        c.drawRRect(skia.RRect.MakeRectXY(skia.Rect(x - 20, y - 46, x + wide + 20, y + 52), 14, 14), paint(INK, .62 * amount))
         text(c, d, left(d, f), y, f, AMBER if t["threat"] or q["state"] in ("LOCKING", "LOCKED") else PAPER, amount)
         text(c, s, left(s, g), y + 36, g, alpha=.92 * amount)
 

@@ -10,7 +10,7 @@ A classic Danish *barnevogn* for winter: a deep body hung in leather straps from
 | `firmware/port_qemu` | The same code on an emulated Cortex-M4 |
 | `sim` | Walking people, the LiDAR, falling snow, 17 situations and the scoring |
 | `tests` | The rules that must always hold |
-| `video` | The film: story, rendering, titles and sound |
+| `video` | The film (`film.mp4`) and how it is made: story, rendering, titles and sound |
 | `docs/design.md` | How it works, results and limits |
 | `docs/decisions.md` | Every solution compared with its alternatives |
 

@@ -13,7 +13,7 @@ Each part of the stroller was weighed against other ways of doing the same job. 
 |---|---|---|---|---|---|
 | 1 | [Stopping the wheels](#1-stopping-the-wheels) | Pin in a slotted disc | Drum brake in each rear hub | **Yes** | Simulated |
 | 2 | [Moving the brake](#2-moving-the-brake) | Gearmotor and self-holding cam | Same, and a reserve capacitor | **Added** | Calculated |
-| 3 | [How hard it brakes](#3-how-hard-it-brakes) | As hard as the tyres grip | 8.5 N·m per wheel, set by a spring | **Yes** | Calculated |
+| 3 | [How hard it brakes](#3-how-hard-it-brakes) | As hard as the tyres grip | 7 N·m per wheel, set by a spring | **Yes** | Calculated |
 | 4 | [When a hand is gone](#4-when-a-hand-is-gone) | Warned first, and only stopped it when slow | Brakes after 0.3 s, at any speed | **Yes** | Simulated |
 | 5 | [Braking by hand](#5-braking-by-hand) | A knob on each wheel | One lever at the handle | **Yes** | Judged |
 | 6 | [Noticing people](#6-noticing-people) | Footsteps | Same | No | Simulated |
@@ -47,13 +47,13 @@ This is the longest it rolled in 20 simulated runs, with the drum brakes:
 
 | Ground | Slope | Let go standing | At 0.6 m/s | At 1.2 m/s, walking | At 3 m/s, running |
 |---|---|---|---|---|---|
-| Dry | Flat | 0 m | 0.33 m | 0.80 m | 3.0 m |
-| Dry | 5% | 0.13 m | 0.47 m | 1.04 m | 3.7 m |
-| Dry | 10% | 0.21 m | 0.68 m | 1.42 m | 4.9 m |
-| Dry | 15% | 0.32 m | 1.07 m | 2.09 m | 6.9 m |
+| Dry | Flat | 0 m | 0.34 m | 0.85 m | 3.3 m |
+| Dry | 5% | 0.13 m | 0.50 m | 1.15 m | 4.3 m |
+| Dry | 10% | 0.24 m | 0.78 m | 1.68 m | 6.0 m |
+| Dry | 15% | 0.42 m | 1.41 m | 2.85 m | 8.7 m |
 | Wet | 5% | 0.14 m | 0.51 m | 1.17 m | 4.4 m |
 | Wet | 10% | 0.24 m | 0.81 m | 1.74 m | 6.3 m |
-| Wet | 15% | 0.45 m | 1.51 m | 3.07 m | 10.7 m |
+| Wet | 15% | 0.45 m | 1.51 m | 3.07 m | 9.5 m |
 | Packed snow | Flat | 0 m | 0.38 m | 1.05 m | 4.7 m |
 | Packed snow | 5% | 0.16 m | 0.69 m | 1.75 m | 7.5 m |
 | Packed snow | 10% | 0.50 m | 1.87 m | 4.45 m | **slides** |
@@ -77,13 +77,14 @@ The cam wins, but it has one weakness: if the battery is pulled out or dies sudd
 
 Braked too hard while it rolls backwards, a pram tips over. Braked too softly, it creeps. A spring sets the force, so neither the firmware nor a frozen motor can make it harder.
 
-| Torque per wheel | Slope it holds | Slowing down | Share of what would tip it backwards |
-|---|---|---|---|
-| 4 N·m | 12% | 0.12 g | 31% |
-| **8.5 N·m** | **26%** | **0.26 g** | **66%** |
-| 14 N·m | 43%, but the tyres slide first | 0.44 g | 109% |
+| Torque per wheel | Slope it holds | Slowing down | Share of what tips it, 15 kg child lying | 4 kg baby | Empty |
+|---|---|---|---|---|---|
+| 4 N·m | 12% | 0.12 g | 34% | 43% | 55% |
+| **7 N·m** | **22%** | **0.22 g** | **59%** | **75%** | **96%** |
+| 8.5 N·m, as first drawn | 26% | 0.26 g | 71% | 91% | 116% |
+| 14 N·m | 43%, but the tyres slide first | 0.44 g | 118% | 151% | 192% |
 
-The tipping limit is taken as 0.40 g, for a child sitting up with the body swung to its worst side.
+The first version had 8.5 N·m from the spring and up to 11 more from the hand brake, on the same arm. Together that was far past tipping if it rolled backwards on dry ground. Now both are set to 7 N·m, and the hand brake's cable pushes back on the spring lever, so the wheel gets whichever is stronger and not the sum. A bag on the handle lowers the tipping limit, so nothing may hang there.
 
 ## 4. When a hand is gone
 
@@ -199,6 +200,8 @@ Shaking passed on to the child at walking pace over cobbles 170 and 115 mm apart
 | Foam tyres alone, about 8 Hz | 4 mm | 3.0 | 1.3 |
 | Short rubber blocks, 5 Hz | 10 mm | 1.0 | 0.35 |
 | **C-springs, 3 Hz** | **28 mm** | **0.27** | **0.13** |
+
+With a child in, the steel sees about 300 MPa, and 520 to 540 MPa when the body is pushed down onto its stops. It gives at 1,200 MPa. Two separate hand calculations agree on that, but the model's own strength test can't handle a spring that hangs from a strap, so load one and measure it before use. Wear over years hasn't been worked out.
 
 Steel C-springs with straps also need no oil and don't stiffen in the cold. The straps are webbing inside leather, because leather alone stretches and rots when it is wet and salty.
 

@@ -20,3 +20,15 @@ float fg_wheel_travel(const fg_wheel *w)
 {
     return (float)w->count * FG_WHEEL_PITCH;
 }
+
+static bool silent(fg_wheel *w, uint32_t other)
+{
+    if (w->count != w->seen) { w->seen = w->count; w->other = other; }
+    return other - w->other > FG_WHEEL_SILENT;
+}
+
+bool fg_wheel_silent(fg_wheel *a, fg_wheel *b)
+{
+    bool first = silent(a, b->count);
+    return silent(b, a->count) || first;
+}

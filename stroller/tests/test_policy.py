@@ -256,6 +256,8 @@ def test_after_locking_in_their_hands_the_usual_press_does_not_free_it():
     b.run(1.2, grip=True, key_near=True, button=True).run(0.2, grip=True, key_near=True)
     assert b.state == "LOCKED", "meant to lock it, so it must stay locked"
     b.run(1.7, grip=True, key_near=True, button=True)
+    assert b.state == "LOCKED", "the grip has not read empty yet, so it may be stuck"
+    b.run(0.5).run(0.5, grip=True, key_near=True).run(1.7, grip=True, key_near=True, button=True)
     assert b.state == "DRIVE"
 
 
