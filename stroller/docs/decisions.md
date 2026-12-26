@@ -7,25 +7,27 @@ Each part of the stroller was weighed against other ways of doing the same job. 
 - **Source:** a datasheet or study, linked under the table.
 - **Judged:** experience and reasoning, no numbers behind it.
 
+After the first comparison the pram had 312 parts and looked too complex. So each part was asked a second question: can it go, without the pram braking worse or tipping more easily? [What was taken out](#what-was-taken-out) lists the answers. It now has 122 parts and 28 build steps.
+
 ## Summary
 
 | # | Solution | Before | Now | Changed? | Rests on |
 |---|---|---|---|---|---|
 | 1 | [Stopping the wheels](#1-stopping-the-wheels) | Pin in a slotted disc | Drum brake in each rear hub | **Yes** | Simulated |
-| 2 | [Moving the brake](#2-moving-the-brake) | Gearmotor and self-holding cam | Same, and a reserve capacitor | **Added** | Calculated |
+| 2 | [Moving the brake](#2-moving-the-brake) | A gearmotor and cam per wheel | One for both wheels, and a reserve capacitor | **Yes** | Calculated |
 | 3 | [How hard it brakes](#3-how-hard-it-brakes) | As hard as the tyres grip | 7 N·m per wheel, set by a spring | **Yes** | Calculated |
 | 4 | [When a hand is gone](#4-when-a-hand-is-gone) | Warned first, and only stopped it when slow | Brakes after 0.3 s, at any speed | **Yes** | Simulated |
-| 5 | [Braking by hand](#5-braking-by-hand) | A knob on each wheel | One lever at the handle | **Yes** | Judged |
+| 5 | [Braking by hand](#5-braking-by-hand) | A knob on each wheel | One foot pedal for both | **Yes** | Judged |
 | 6 | [Noticing people](#6-noticing-people) | Footsteps | Same | No | Simulated |
-| 7 | [The sensor](#7-the-sensor) | STL-19P LiDAR | Same, in a sealed pod | No | Source |
+| 7 | [The sensor](#7-the-sensor) | STL-19P LiDAR | Same, in a sealed box | No | Source |
 | 8 | [Sensor height](#8-sensor-height) | 270 mm | 340 mm | **Yes** | Simulated |
 | 9 | [Runners in snow](#9-runners-in-snow) | New tracks assumed slow | Assumed to be able to run | **Yes** | Simulated |
 | 10 | [Sliding on ice](#10-sliding-on-ice) | Not noticed | Buzzer and red light | **Added** | Simulated |
 | 11 | [Feeling the hand](#11-feeling-the-hand) | Pressure strips | Same | No | Judged |
 | 12 | [The parent's key](#12-the-parents-key) | Bluetooth distance | Ultra-wideband fob | **Yes** | Source |
 | 13 | [Wheels](#13-wheels) | 250 and 180 mm | 312 and 250 mm | **Yes** | Calculated |
-| 14 | [Suspension](#14-suspension) | None | Steel C-springs and straps | **Yes** | Calculated |
-| 15 | [Where the child is](#15-where-the-child-is) | A seat | A flat body with a lifting backrest | **Yes** | Judged |
+| 14 | [Suspension](#14-suspension) | None | One long steel spring on each side, and straps | **Yes** | Calculated |
+| 15 | [Where the child is](#15-where-the-child-is) | A seat | A flat body, lying only | **Yes** | Judged |
 | 16 | [Battery](#16-battery) | Two lithium-ion cells | Same | No | Calculated |
 | 17 | [Processor](#17-processor) | Cortex-M4F | Same | No | Simulated |
 | 18 | [Frame](#18-frame) | Bolted aluminium tubes | One welded aluminium frame | **Yes** | Calculated |
@@ -71,7 +73,18 @@ It assumes 42 kg in all, brakes that press 0.15 s after the command, and tyres t
 | Power goes while walking | Brakes hard in the parent's hands | Stays as it was | Goes slack | **Stays as it was** |
 | At -10 °C | Works | Works | Grease stiffens | **Grease stiffens, so it needs a cold-rated one** |
 
-The cam wins, but it has one weakness: if the battery is pulled out or dies suddenly while somebody is pushing, the brakes would stay off. Two small capacitors now carry the controller, scanner and motors for about 10 seconds. The firmware treats that as a low battery and brakes as soon as no hand is on the handle.
+The cam wins, but it has one weakness: if the battery is pulled out or dies suddenly while somebody is pushing, the brakes would stay off. A small reserve capacitor is meant to carry the controller, scanner and motor for about 10 seconds. The firmware treats that as a low battery and brakes as soon as no hand is on the handle.
+
+How many of them:
+
+| | One at each wheel | **One for both wheels** |
+|---|---|---|
+| Boxes, motors, cams and springs | Two of each, in sight at the wheels | **One of each, out of sight under the body** |
+| A cable breaks | Can't, there are none | **The other wheel still brakes, about half as hard** |
+| The motor, cam or spring fails | The other wheel still brakes | **Both wheels are lost, pedal included if it is the spring** |
+| Both wheels brake alike | Only if the two springs match | **Yes, a tilting bar shares one spring's pull** |
+
+One is simpler, and gives up a second brake that doesn't depend on the first. The firmware notices a brake that doesn't go on, sounds the buzzer and shows red, but then only holding on helps. That is why the spring is weighed before it is fitted, and why both brakes are measured once a month.
 
 ## 3. How hard it brakes
 
@@ -84,7 +97,9 @@ Braked too hard while it rolls backwards, a pram tips over. Braked too softly, i
 | 8.5 N·m, as first drawn | 26% | 0.26 g | 71% | 91% | 116% |
 | 14 N·m | 43%, but the tyres slide first | 0.44 g | 118% | 151% | 192% |
 
-The first version had 8.5 N·m from the spring and up to 11 more from the hand brake, on the same arm. Together that was far past tipping if it rolled backwards on dry ground. Now both are set to 7 N·m, and the hand brake's cable pushes back on the spring lever, so the wheel gets whichever is stronger and not the sum. A bag on the handle lowers the tipping limit, so nothing may hang there.
+An earlier version had 8.5 N·m from its springs and up to 11 more from a hand brake on the same arms. Together that was far past tipping if it rolled backwards on dry ground. Now one spring does all the braking. The pedal and the motor only let it go, so neither can add to it. A stamp of more than about 340 N on the pedal can still lift the front of an empty pram that nobody holds, by its own weight and not by braking. A bag on the handle lowers the tipping limit, so nothing may hang there.
+
+The cables rub, which may bring 7 N·m down to 5.5 or 6.5. So it is set by measuring: each tyre should start to turn at about 40 N, and at 35 to 48 N.
 
 ## 4. When a hand is gone
 
@@ -101,7 +116,16 @@ Roll after letting go at 1.2 m/s, longest of 10:
 
 ## 5. Braking by hand
 
-The knobs sat on the wheels, so using them meant letting go and bending down to a stroller that might roll. A lever at the handle works on both wheels with the hand still on, needs no power, and has a catch for parking. The big button stays as the everyday way.
+| | Knob on each wheel | Lever at the handle | **Foot pedal** |
+|---|---|---|---|
+| Hand stays on the handle | No | Yes | **Yes** |
+| Works without power | Yes | Yes | **Yes** |
+| Parts | Two knobs | A bar, a catch, two long cables and their stops | **The pedal, two screws and a spring** |
+| What parents know | No | From bicycles | **From most prams** |
+
+The lever was the better brake for slowing down, but the button on the handle already does that. It cost two loose cables in plain sight, and it could add its force to the spring's. The pedal turns the same cam as the motor, so it can't.
+
+The firmware sees that both brakes went on without being told, and from then on it counts as locked. Without that rule the motor would have taken the brakes off again.
 
 ## 6. Noticing people
 
@@ -136,7 +160,7 @@ Among small LiDARs:
 | Bright light | [60,000 lux](https://www.waveshare.com/wiki/D500_LiDAR_Kit) | Not found | 80,000 lux |
 | Power | 1.45 W | 1.15 W | 2 W or more |
 
-The STL-19P stays for the prototype because it is small and draws little, but it needs its own sealed pod and window. If it does badly in real snow or sun, the S2 is the one to try next. **None of them is rated below -10 °C.**
+The STL-19P stays for the prototype because it is small and draws little, but it needs its own sealed box and window. If it does badly in real snow or sun, the S2 is the one to try next. **None of them is rated below -10 °C.**
 
 ## 8. Sensor height
 
@@ -199,15 +223,20 @@ Shaking passed on to the child at walking pace over cobbles 170 and 115 mm apart
 |---|---|---|---|
 | Foam tyres alone, about 8 Hz | 4 mm | 3.0 | 1.3 |
 | Short rubber blocks, 5 Hz | 10 mm | 1.0 | 0.35 |
-| **C-springs, 3 Hz** | **28 mm** | **0.27** | **0.13** |
+| **Long springs, 3.3 Hz** | **17 mm** | **0.33** | **0.15** |
+| Four separate C-springs, 3 Hz | 28 mm | 0.27 | 0.13 |
 
-With a child in, the steel sees about 300 MPa, and 520 to 540 MPa when the body is pushed down onto its stops. It gives at 1,200 MPa. Two separate hand calculations agree on that, but the model's own strength test can't handle a spring that hangs from a strap, so load one and measure it before use. Wear over years hasn't been worked out.
+Four C-springs are a little softer, but each needs its own seat, clamp and bolts. One long leaf on each side, curled up at both ends, is the classic Danish shape. It does the work of two springs with two bolts.
 
-Steel C-springs with straps also need no oil and don't stiffen in the cold. The straps are webbing inside leather, because leather alone stretches and rots when it is wet and salty.
+With a 15 kg child in, the steel sees about 250 MPa, and about 560 MPa when the body is pushed down onto its stops. It gives at 1,200 MPa. Two separate hand calculations agree on how far it sinks. The model's own strength test can't handle a spring that hangs from a strap, so load it and measure it before use. Wear over years hasn't been worked out.
+
+Steel springs with straps also need no oil and don't stiffen in the cold. The straps are webbing inside leather, because leather alone stretches and rots when it is wet and salty. Four metal tongues in slotted foam stops keep the body from swinging sideways, and two loops of webbing are meant to keep it on if a strap breaks.
 
 ## 15. Where the child is
 
-Danish babies often nap outdoors in the pram, and that needs a flat, firm mattress. So the seat became a deep body. It lies flat from birth, and the backrest lifts for a child who can sit.
+Danish babies often nap outdoors in the pram, and that needs a flat, firm mattress. So the seat became a deep body that lies flat from birth.
+
+A backrest that lifts was drawn and taken out again. It needed a hinge, a prop and slots for the harness, it was one more thing to pinch fingers, and it could fold while the harness was fastened through it. So this pram is for lying down only. Once the child pulls up to sit or stand, it is outgrown. If sitting up matters more than simplicity, this is the first choice to undo.
 
 ## 16. Battery
 
@@ -231,6 +260,22 @@ One scan takes about 125,000 instructions, ten times a second, which is a few pe
 | To make | Hand tools | **A welder, and hardening again afterwards** | A welder |
 
 The four legs that cross the scanner's view are flat, 14 mm thick, and point straight at it, so each hides only about 2 degrees.
+
+## What was taken out
+
+| | Before | Now | What it costs |
+|---|---|---|---|
+| Parts | 312 | 122 | |
+| Build steps | 41 | 28 | |
+| Weight, empty | 19.1 kg | 20.1 kg | 1 kg more |
+| Slope at which it tips backward, 15 kg child lying | 26.5° | 27.8° | |
+| Brake units | One at each wheel | One for both | One fault can take both brakes out |
+| Hand brake | Lever, bar and cables | Foot pedal | You can't ease it on by hand |
+| Springs | Four | Two | A little stiffer over cobbles |
+| Wheel sensors | Ring with 36 slots and a sensor beside it | Magnets inside the hub | The hub has to come with them |
+| Basket and electronics | A cloth basket and a separate pod | One smooth tray | |
+| Hood | Five bows | Three | A little less round |
+| Backrest and sheepskin | Yes | No | Lying only |
 
 ## What the comparison can't settle
 

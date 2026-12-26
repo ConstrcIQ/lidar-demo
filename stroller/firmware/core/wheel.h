@@ -6,7 +6,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#define FG_WHEEL_PITCH 0.02723f        /* m per pulse: 312 mm wheel, 36 slots */
+#define FG_WHEEL_PITCH 0.02723f        /* m per pulse: 312 mm wheel, 36 pulses */
 
 #define FG_WHEEL_SILENT 110            /* 3 m: more than any turn on the spot  */
 

@@ -125,7 +125,7 @@ def test_power_coming_back_leaves_the_brakes_as_they_are():
     b.cmd_t, b.on = -1000, True
     b.run(2)
     assert (b.state, b.reason) == ("LOCKED", "restart")
-    assert all(e[3] or b.held[i] for i, e in enumerate(b.log)), "the motors may not take the brakes off"
+    assert all(e[3] or b.held[i] for i, e in enumerate(b.log)), "the motor may not take the brakes off"
     b = Bench().run(5, grip=True, key_near=False, wheel_speed=1.2, wheel_travel=6.0)
     assert not b.ever_locked and b.state == "DRIVE", "restarted while being pushed"
     b = Bench()
@@ -270,3 +270,60 @@ def test_people_passing_do_not_look_like_a_moving_street():
     b.lidar.scan = lambda t, actors, walls: scan(t, actors, room)
     b.run(20, grip=True, key_near=True)
     assert b.state == "DRIVE" and not any(e[4] for e in b.log)
+
+
+@pytest.mark.parametrize("hand", [dict(), dict(grip=True, key_near=True)])
+def test_the_pedal_counts_as_locked(hand):
+    """The pedal pulls the brakes on by itself. The motor must leave them on."""
+    b = Bench().run(3, **hand)
+    assert not b.ever_locked and not any(b.held[50:])
+    b.on = True                                          # a foot on the pedal
+    b.held.clear()
+    for _ in range(5):                                   # until it is sure, it leaves the motor alone
+        b.t += 20
+        o = b.g.tick(b.t, brakes_on=2, brakes_off=0, **hand)
+        assert o.lock or o.hold
+    b.run(0.2, **hand)
+    assert (b.state, b.reason) == ("LOCKED", "pedal")
+    b.run(30, **hand)
+    assert b.state == "LOCKED"
+    b.run(0.5).run(0.5, grip=True, key_near=True).run(0.7, grip=True, key_near=True, button=True)
+    assert b.state == "DRIVE"
+    b.run(3, grip=True, key_near=True)
+    assert b.state == "DRIVE", "the usual press frees it, and it stays free"
+
+
+def test_one_bad_brake_switch_does_not_look_like_the_pedal():
+    g = Guard()
+    for ms in range(20, 20000, 20):
+        o = g.tick(ms, grip=True, key_near=True, brakes_on=ms > 2000, brakes_off=2 - (ms > 2000), wheel_speed=1.2,
+                   wheel_travel=1.2e-3 * ms)
+        assert not o.lock
+    assert o.attention
+
+
+@pytest.mark.parametrize("seconds", [0.6, 1.8, None])
+def test_a_slow_motor_may_take_its_time_to_let_go(seconds):
+    """In the cold it is slow. If it never manages, that must not look unlocked."""
+    g, freed, on = Guard(), None, False
+    for ms in range(20, 14000, 20):
+        t = ms / 1000
+        o = g.tick(ms, grip=t < 5 or t > 7, key_near=True, button=3 < t < 3.3 or 8 < t < 8.7,
+                   brakes_on=2 * on, brakes_off=2 * (not on))
+        if o.lock:
+            on, freed = True, None
+        elif on:
+            freed = freed or t
+            on = seconds is None or t - freed < seconds
+        if t > 13:
+            assert o.lock == (seconds is None)
+
+
+def test_a_battery_that_dies_while_pushing_is_heard_at_once():
+    """Once the reserve is empty nothing brakes by itself, so the parent has to know before that."""
+    b = Bench().run(2, grip=True, key_near=True, wheel_speed=1.0)
+    n = len(b.log)
+    b.run(9, grip=True, key_near=True, wheel_speed=1.0, battery_low=True, on_reserve=True)
+    assert all(e[4] and not e[3] for e in b.log[n:])
+    b.run(0.7, battery_low=True, on_reserve=True)
+    assert (b.state, b.reason) == ("LOCKED", "battery")

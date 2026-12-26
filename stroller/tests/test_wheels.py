@@ -30,6 +30,7 @@ class Rolling:
         self.each = min(HOLD * torque, grab) / 2                 # g per braked wheel
         self.log, self.remote, self.button, self.key = [], False, False, True
         self.stuck, self.sensors = False, (True, True)           # a grip strip that always feels a hand
+        self.stays = None                                        # where the parent with the fob was left behind
 
     @property
     def on(self):
@@ -55,7 +56,8 @@ class Rolling:
                 self.g.scan(*FRAME, ms.value)
             on = sum(self.on)
             silent = lib().fg_wheel_silent(C.byref(self.wheels[0]), C.byref(self.wheels[1]))
-            o = self.g.tick(ms.value, grip=hand or self.stuck, wheel_silent=silent, key_near=hand and self.key, remote_lock=self.remote,
+            o = self.g.tick(ms.value, grip=hand or self.stuck, wheel_silent=silent, 
+                            key_near=self.key and (hand or self.stays is not None and self.x - self.stays < 2.0), remote_lock=self.remote,
                             button=self.button, wheel_speed=speed, wheel_travel=travel,
                             brakes_on=on, brakes_off=0 if on else 2)
             self.cmd = (self.cmd if self.cmd is not None else self.t) if o.lock else None
@@ -180,11 +182,11 @@ def test_a_grip_strip_that_always_feels_a_hand_cannot_let_it_run_away(slope, gra
         b = Rolling(slope, seed, v=1.2, grab=grab)
         b.stuck = True
         b.run(1, hand=True, push=1.2)
-        top = 0
+        b.stays, top = b.x, 0
         for _ in range(1200):
             b.run(0.02)
             top = max(top, b.v)
-        assert top < 3.6 and b.v == 0, (seed, top, b.v)
+        assert top < 4.0 and b.v == 0, (seed, top, b.v)
         assert any(e[1] == "fast" for e in b.log) and b.log[-1][4]
 
 
@@ -211,10 +213,22 @@ def test_a_stuck_grip_is_only_freed_the_loud_way_and_stays_red():
     assert b.log[-1][0] == "LOCKED" and not b.log[-1][5]
 
 
-def test_running_with_it_buzzes_first_and_brakes_above_three_metres_a_second():
+def test_jogging_with_it_only_buzzes():
     for seed in range(6):
         b = Rolling(0, seed, v=2.3).run(6, hand=True, push=2.3)
         assert not any(e[2] or e[3] for e in b.log)
+        b.run(6, hand=True, push=2.75)
+        assert b.log[-1][3]
+        b.run(20, hand=True, push=4.0)
+        assert not any(e[2] for e in b.log) and b.log[-1][3]
+        b.run(1, hand=True, push=5.5)
+        assert b.log[-1][1] == "fast" and b.log[-1][2]
+
+
+def test_running_without_the_fob_brakes_above_three_metres_a_second():
+    for seed in range(6):
+        b = Rolling(0, seed, v=2.3).run(2, hand=True, push=2.3)
+        b.key = False
         b.run(6, hand=True, push=2.75)
         assert not any(e[2] for e in b.log) and b.log[-1][3]
         b.run(1, hand=True, push=3.3)

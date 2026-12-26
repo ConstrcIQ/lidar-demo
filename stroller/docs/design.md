@@ -12,9 +12,9 @@
 
 ## What it does
 
-The parent parks the stroller and lets go of the handle. From then on a 2D LiDAR under the body measures the distance to everything around it, 500 points per turn and 10 turns a second, in one flat plane at shin height. The firmware picks out people by their legs, finds each footstep, and works out whether the person is on the way to the stroller. If so, it puts on a drum brake in each rear wheel. To take the brakes off again, the parent holds the handle and presses the lock button for half a second, with their fob nearby.
+The parent parks the stroller and lets go of the handle. From then on a 2D LiDAR under the body measures the distance to everything around it, 500 points per turn and 10 turns a second, in one flat plane at shin height. The firmware picks out people by their legs, finds each footstep, and works out whether the person is on the way to the stroller. If so, it puts on the drum brakes in both rear wheels. To take the brakes off again, the parent holds the handle and presses the lock button for half a second, with their fob nearby.
 
-The same button brakes by hand, at any speed, and a lever at the handle does so without power. **Brake before you let go**, above all on a slope. If nobody did, the stroller brakes by itself about half a second after the hand leaves, also at walking pace.
+The same button brakes by hand, at any speed, and a foot pedal between the rear wheels does so without power. **Brake before you let go**, above all on a slope. If nobody did, the stroller brakes by itself about half a second after the hand leaves, also at walking pace.
 
 Why each part is as it is, and what it was compared with, is in [decisions.md](decisions.md).
 
@@ -24,11 +24,11 @@ It stops the stroller from being wheeled away. It doesn't stop anyone from lifti
 
 | Winter does this | So the stroller has |
 |---|---|
-| Cold and wind | A deep body with high sides, a big round hood, a quilted apron to chest height, a firm flat mattress with nothing loose on it. The hood opening is never covered |
-| Ruts, ridges of ice and cobbles | Large wheels, and a body that hangs in straps from steel springs |
+| Cold and wind | A deep body with high sides, a big round hood, a quilted apron to chest height, and a firm flat mattress with nothing loose on it. The hood opening is never covered |
+| Ruts, ridges of ice and cobbles | Large wheels, and a body that hangs in straps from two long steel springs |
 | Dark by four in the afternoon | Reflective piping on the hood, and a light ring on the handle |
 | Snow and slush under the wheels | Wide tyres with deep tread on solid foam, so they can't go flat |
-| Slush thrown at the sensor and the brakes | Brakes closed inside the hubs, their motors in housings above the hub, a sealed pod and a brow over the LiDAR window |
+| Slush thrown at the sensor and the brakes | Brakes closed inside the hubs, one closed box for the motor and one for the electronics, and a brow over the LiDAR window |
 | Mittens | Pressure strips on the front and back of the handle instead of a touch sensor, and a lock button big enough for a mittened thumb |
 | Falling snow in front of the LiDAR | A snow filter, see [Finding footsteps](#finding-footsteps) |
 | Snow on the LiDAR window | The firmware notices, because it can no longer see its own frame. Parked, it locks |
@@ -76,32 +76,38 @@ There are two backstops that need no footsteps. Anything that would hit the stro
 
 The code is `fg_tick`. These rules come before anything the LiDAR says, and each has a test.
 
-- **While the parent pushes it, only the button, the lever and running brake it.** Losing the key signal, the LiDAR or the battery changes nothing but the light.
-- **It isn't made for running.** Above 2.5 m/s it buzzes, and above 3 m/s it brakes, hand or no hand. That also catches a stroller that rolls away while a stuck grip strip still feels a hand.
+- **While the parent pushes it, only the button and the pedal brake it.** Losing the key signal, the LiDAR or the charge changes nothing but the light.
+- **It isn't made for running.** Above 2.5 m/s it buzzes. It doesn't brake, because a parent who jogs across a road must not run into the handle. Only if the fob has been out of reach for a second does it brake above 3 m/s, and above 5 m/s it brakes in any case. That catches a stroller that rolls away while a muff, ice or a broken grip strip still feels like a hand. So the fob belongs in the parent's pocket and never in the pram.
+- **A battery that dies while pushing is heard.** The reserve lasts about 10 seconds, and the buzzer sounds all that time. After that nothing brakes by itself, so hold on and use the pedal.
 - **With no hand on it, it brakes.** Once the hand has been gone for 0.3 seconds, 6 cm of rolling is enough, at any speed.
 - **It never lets go by itself.** On a slope, that would send it rolling.
 - **Letting go takes a hand, a key and a press.** A touch on the grip isn't enough, even with the parent's fob nearby, because that could be a brother or sister while the parent sits next to them. The grip must also have been empty once since it locked, which shows that it can still tell. If the fob is dead, holding grip and button for ten seconds also works, with the buzzer sounding from the first second on.
 - **It also locks** if somebody without the key grips the handle, if the LiDAR goes silent or its window is covered, if the battery is low or gone, or from the app.
 - **It doesn't trust the grip for ever.** A wet or broken grip sensor could feel a hand that isn't there. So it locks after standing still for a minute with a hand on it, or 15 seconds if the fob is gone too. After locking itself like that, it takes a 1.5 second press to release, so that a press meant to lock it doesn't set it free. If the grip still hasn't been empty a minute after locking, the light turns red. Then only ten loud seconds free it, and it keeps buzzing until the grip reads empty, because letting go won't brake it.
+- **The pedal counts as locked.** It pulls the brakes on past the motor. When both brakes say that they are on without having been told, the motor leaves them on, and from then on releasing takes the usual hand, key and press. One brake alone saying so is taken for a broken switch, and only turns the light red.
 - **It checks that the brakes work.** The buzzer sounds and the light turns red if one brake doesn't go on, if the wheels still turn 3 seconds later, or if they turn more than 20 cm once it has stood still.
 - **It notices sliding.** If the wheels are held but the LiDAR sees the surroundings go by for three seconds, it sounds the buzzer and shows red.
 - **It doesn't take silent wheel sensors for standing still.** If the LiDAR sees the street go by for five seconds while both wheel sensors are quiet, it shows red and buzzes, and brakes when the hand lets go. This and the rule above need something to see, so they don't work between two bare walls. If only one sensor is quiet while the other wheel rolls 3 m, it does the same.
 - **It brakes if the program stops.** This part is a separate watchdog chip and not in this code. It restarts the controller, and if that doesn't help, it lets both brakes go on.
-- **A power cut changes nothing.** If the brakes are on when the power comes back, they stay on. If they are off, it first checks for half a second whether somebody is pushing. The motors don't move in that time.
-- **The light tells what it is doing.** Teal: watching. Blinking amber, with beeps: braking, but still rolling. Steady amber: locked and standing still. White: free to push. Red: brush the window, dry the grip or charge soon, and use the lever. Red with the buzzer: a fault, or sliding. Teal doesn't mean braked, so press the button before letting go, every time. No light: the battery is flat and the button is dead, so use the lever.
+- **A power cut changes nothing.** If the brakes are on when the power comes back, they stay on. If they are off, it first checks for half a second whether somebody is pushing. The motor doesn't move in that time.
+- **The light tells what it is doing.** Teal: watching. Blinking amber, with beeps: braking, but still rolling. Steady amber: locked and standing still. White: free to push. Red: brush the window, dry the grip or charge soon, and use the pedal. Red with the buzzer: a fault, or sliding. Teal doesn't mean braked, so press the button before letting go, every time. No light: the battery is flat and the button is dead, so use the pedal.
 
 `tests/test_wheels.py` lets go of the handle on slopes and at speed, with the wheel sensor's coarse pulses and brakes that take time. How far it rolls is in [decisions.md](decisions.md#1-stopping-the-wheels). On dry or wet ground it stops from walking pace within 0.9 to 3.1 m, on slopes up to 15%. On packed snow it slides from 15%, and on ice from 5%. When the wheels slide, only holding on helps, so wear the wrist strap.
 
 ## The brakes
 
-Each rear wheel has a sealed 70 mm drum brake in its hub, the kind that attendant wheelchairs use. A spring pulls the brake arm on. A small gearmotor turns a cam that either holds the spring back or lets it go. The cam stays where it is without power, so a flat battery leaves the brakes as they were. If the battery is pulled out, two capacitors are meant to keep everything running for about 10 seconds, long enough to brake once the hand is gone.
+Each rear wheel has a sealed 70 mm drum brake in its hub, the kind that attendant wheelchairs use. One unit under the body works both. In it, a spring pushes a tilting bar, and the bar pulls each brake's arm through a short cable. A small gearmotor turns a cam that either holds the bar back or lets it go. The bar tilts, so both brakes get the same pull even if one cable has stretched. If a cable breaks, the other brake still gets about half of its force.
 
-The lever at the handle pulls the same brake arms through its own cable. It works even while the cam holds the spring back. Its cable pushes back on the spring lever, so spring and hand don't add up: the wheel gets whichever is stronger. Together they could have tipped the pram over backwards.
+The cam stays where it is without power, so a flat battery leaves the brakes as they were. If the battery is pulled out, a reserve capacitor is meant to keep everything running for about 10 seconds, long enough to brake once the hand is gone.
+
+The pedal between the rear wheels turns the same cam towards braking. It works with a flat battery, and it can only put the brakes on. To take them off without power, there is a key on the pram that turns the cam back.
+
+Both brakes hang on one motor, one cam and one spring. If one of those fails, both brakes are lost. The firmware can notice that, but it can't brake then.
 
 | Signal | From | Why |
 |---|---|---|
-| Brake on, brake off | Two hall switches on each brake | Shows that the spring really let go, or was pulled back |
-| Wheel movement | An inductive sensor facing a ring with 36 slots, one pulse per 27 mm | Speed and rolling away. The first pulse shows only that it moved, not how fast (`firmware/core/wheel.c`) |
+| Brake on, brake off | A hall switch at each end of the tilting bar | Shows that the spring really let go, or was pulled back, on both sides |
+| Wheel movement | A magnet ring in each rear hub, 36 pulses a turn, one per 27 mm | Speed and rolling away. The first pulse shows only that it moved, not how fast (`firmware/core/wheel.c`) |
 | Hand | Pressure strips under the handle's leather, front and back | Meant to feel a hand through mittens, wherever it holds |
 | Key | Ultra-wideband distance to the fob | Within about 2 m |
 
@@ -141,13 +147,15 @@ Over all approaches in snow, **99.1%** were caught in time, and dry 99.6%. Over 
 - **Ice beats any brake.** In the model, held wheels slide on ice when it is let go at walking pace on a 5% slope, and from 8% even standing still. On packed snow they slide from 15%.
 - **A hand it can't feel brakes it.** If thick mittens defeat the strips in the handle, it stops while it is being pushed. That has to be tried with real mittens.
 - **An apron and a deep body can get too warm.** Feel the child's neck, above all indoors. The cloth near the child's face must never be able to close, and it has to be flame-retardant.
-- **With a flat battery there is only the lever.**
+- **With a flat battery there is only the pedal,** and the key to go on. Letting go no longer brakes it.
+- **One fault can take both brakes out.** They share a motor, a cam and a spring. It was simpler, and it is a real loss compared with a brake unit at each wheel.
+- **It is for lying down.** There is no backrest. Once the child pulls up to sit or stand, it is outgrown.
 - **It looks at one height.** It misses anything that doesn't cross 34 cm, such as a crawling child or a step up.
 - **It can't tell who is coming.** Friends lock it as well as strangers, and so do most dogs and balls. That costs the parent one half-second press.
 - **The key works by distance.** While the parent is within about 2 m, anybody who holds the grip and presses the button can release it.
 - **A thief is slowed down, not stopped.** Ten seconds with the buzzer sounding frees it for anybody, because a dead fob must not strand a parent.
 - **It takes a metre or more to stop from walking pace.** Close to a road or steps that is too much, so hold on or brake first.
-- **The board software isn't written.** The core runs, but there are no drivers yet for the motors, fob pairing, watchdog, buzzer or lights. Until somebody has written and tested them, nothing brakes by itself.
+- **The board software isn't written.** The core runs, but there are no drivers yet for the motor, fob pairing, watchdog, buzzer or lights. Until somebody has written and tested them, nothing brakes by itself.
 - **It isn't certified.** A stroller for sale has to meet standards such as EN 1888-1 in Europe, or [16 CFR part 1227](https://www.cpsc.gov/Business--Manufacturing/Business-Education/Business-Guidance/Carriages-and-Strollers) in the US. Nothing here has been checked against them.
 
 ## What to do next

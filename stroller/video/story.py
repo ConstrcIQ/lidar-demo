@@ -22,7 +22,7 @@ FPS = 24
 HANDLE = (0.68, 1.020)          # y and z of the push bar
 CAM_TIME = 0.15                 # from the command to the brake shoes pressing
 GRIP = 0.12 + 0.015             # what braked wheels give on trodden snow, in g
-RING = math.pi * 0.312 / 36     # m of roll from one slot of the wheel's ring to the next
+RING = math.pi * 0.312 / 36     # m of roll from one pulse of the wheel sensor to the next
 
 # What stands around the stroller: seen by the LiDAR and built by the renderer.
 BENCH = (-3.35, 0.9)            # its long side runs along y
@@ -265,7 +265,6 @@ SHOTS = [
     ("pass", 5.5, 8.4, 1.0),
     ("approach", 6.0, LOCK_T - 3.9, 1.0),
     ("brake", 4.0, LOCK_T - 0.08, 0.08),
-    ("held", 4.0, S_IN + 0.25, 1.0),
     ("release", 5.0, P_IN - 1.0, 1.0),
     ("letgo", 6.0, LET_GO - 1.5, 1.0),
 ]

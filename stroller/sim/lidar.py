@@ -1,4 +1,4 @@
-"""Simulated STL-19P: 10 rev/s, 5000 points/s, mounted under the seat."""
+"""Simulated STL-19P: 10 rev/s, 5000 points/s, mounted under the body."""
 import math
 
 import numpy as np

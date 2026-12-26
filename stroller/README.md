@@ -1,6 +1,6 @@
 # Danish winter pram with a footstep lock
 
-A classic Danish *barnevogn* for winter: a deep body hung in leather straps from curved steel springs, a big round hood, a quilted apron and large spoked wheels. It locks its own rear wheels when somebody walks up to it, and brakes by itself if the parent lets go. A LiDAR under the body watches the ground around it, and a small motor lets a spring put on a drum brake in each rear hub. There is no camera, and only the parent carries anything, a fob that releases the brakes.
+A classic Danish *barnevogn* for winter: a deep body hung in leather straps from two long steel springs, a big round hood, a quilted apron and large spoked wheels. It locks its own rear wheels when somebody walks up to it, and brakes by itself if the parent lets go. A LiDAR under the body watches the ground around it, and one small motor lets one spring put on the drum brakes in both rear hubs. There is no camera, and only the parent carries anything, a fob that releases the brakes.
 
 **It is a design and a simulation. Nothing has been built, no real sensor has been tried, and it is not ready for a child.**
 
@@ -14,7 +14,7 @@ A classic Danish *barnevogn* for winter: a deep body hung in leather straps from
 | `docs/design.md` | How it works, results and limits |
 | `docs/decisions.md` | Every solution compared with its alternatives |
 
-The mechanical design is a separate 3D Builds page with the parts list and assembly steps. It isn't in this repository.
+The mechanical design is a separate 3D Builds page with the parts list and assembly steps. It isn't in this repository. It has 122 parts, down from 312 in the version before.
 
 ## Results in simulation
 

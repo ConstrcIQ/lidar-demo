@@ -2,7 +2,7 @@
  * footguard - decides when a parked stroller must lock its wheels because
  * somebody is walking up to it.
  *
- * Input:  one revolution of a 2D LiDAR mounted under the seat (~10 Hz), plus
+ * Input:  one revolution of a 2D LiDAR mounted under the body (~10 Hz), plus
  *         handle grip, paired key, wheel sensor and brake feedback (50 Hz).
  * Output: a lock command, a state for the light ring, and the reason.
  *
@@ -66,7 +66,8 @@ typedef struct {
     float turning_speed;             /* a brake that is on can't turn so fast */
     float creep_distance;            /* rolling this far with no hand on it   */
     float slip_distance;             /* a held wheel must not turn this far   */
-    float buzz_speed, too_fast;      /* warns, then brakes, hand or no hand   */
+    float buzz_speed;                /* faster than walking: only warns       */
+    float too_fast, far_too_fast;    /* brakes: with the key gone, or anyway  */
     uint32_t grip_on_ms, grip_off_ms, settle_ms;
     uint32_t button_lock_ms;         /* a press this long locks               */
     uint32_t button_free_ms;         /* ...and frees, with grip and key       */
@@ -78,6 +79,8 @@ typedef struct {
     uint32_t stop_ms;                /* braked, it must stand still by then   */
     uint32_t pace_ms;                /* pace is measured over this long       */
     uint32_t scan_timeout_ms, brake_timeout_ms;
+    uint32_t pedal_ms;               /* brakes on this long: somebody's foot  */
+    uint32_t key_gone_ms;            /* rolling fast, and the key was left    */
 } fg_config;
 
 typedef enum {
@@ -102,7 +105,8 @@ typedef enum {
     FG_BUTTON,     /* lock button on the handle                               */
     FG_RESTART,    /* the brakes were already on when the power came on       */
     FG_IDLE,       /* stood still for long with a hand on it                  */
-    FG_FAST        /* rolling away, or running with it                        */
+    FG_FAST,       /* rolling away, or running with it                        */
+    FG_PEDAL       /* the brakes went on without being told: the foot pedal   */
 } fg_reason;
 
 typedef struct {
@@ -110,19 +114,22 @@ typedef struct {
     bool  key_near;        /* paired phone or fob within about 2 m            */
     bool  button;          /* lock button on the handle, pressed              */
     bool  remote_lock;
-    bool  battery_low;     /* ...or gone, and running on the reserve          */
-    uint8_t brakes_on;     /* how many of the two cams have let the spring go */
-    uint8_t brakes_off;    /* how many hold their brake fully off             */
+    bool  battery_low;
+    uint8_t brakes_on;     /* how many of the two brakes are pulled on        */
+    uint8_t brakes_off;    /* how many are held fully off                     */
     float wheel_speed;     /* m/s, the faster rear wheel, see wheel.h         */
     float wheel_travel;    /* m, running total of that wheel, never goes down */
     bool  wheel_silent;    /* one wheel's sensor is dead, see wheel.h         */
+    bool  on_reserve;      /* the battery is gone, seconds are left: once they
+                              are over, letting go no longer brakes it        */
 } fg_inputs;
 
 typedef struct {
     fg_state  state;
     fg_reason reason;
-    bool      lock;        /* command to both brake actuators, at any speed   */
-    bool      hold;        /* just powered on: leave the actuators alone      */
+    bool      lock;        /* command to the brake motor, at any speed        */
+    bool      hold;        /* leave the motor alone: just powered on, or a foot
+                              is on the pedal                                 */
     bool      buzzer;
     bool      stopped;     /* braked and standing still. Locked without it:
                               still rolling, so the light blinks              */
@@ -179,8 +186,9 @@ typedef struct {
     bool       stood;       /* has stood still since it was locked            */
     bool       let_go;      /* the grip has read empty since it was locked    */
     bool       grip_stuck;  /* freed although it never did                    */
+    bool       freed;       /* the brakes have been fully off since           */
     float      pace, pace_from; /* m/s over pace_ms: steadier than wheel_speed */
-    uint32_t   lock_ms, pace_at_ms;
+    uint32_t   lock_ms, pace_at_ms, pulled_ms;   /* last moment they weren't on */
     uint8_t    retries;
 } fg_t;
 

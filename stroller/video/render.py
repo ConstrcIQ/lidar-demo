@@ -1,6 +1,6 @@
 """Renders the film's pictures with Blender, from story.json and the CAD model.
 
-python render.py story.json stroller.json OUT_DIR [--shots brake,held] [--plates]
+python render.py story.json stroller.json OUT_DIR [--shots brake,release] [--plates]
                  [--size 1280x720] [--samples 12]
 
 There is no GPU here, so nothing is rendered twice. Every camera is locked off;
@@ -584,15 +584,15 @@ FINISH = [
     ("silicone", (.65, 0, .1)), ("chrome", (.12, 1.0, 0)), ("polished", (.14, 1.0, 0)), ("spring", (.16, 1.0, 0)), ("enamel", (.30, 0, 0)), ("6061", (.34, .92, 0)), ("5754", (.42, .92, 0)), ("steel", (.28, 1.0, 0)),
     ("stainless", (.25, 1.0, 0)), ("bronze", (.35, 1.0, 0)), ("acrylic", (.35, 0, 0)),
 ]
-ROLLS = {"rear": ("rear_wheel", "rear_tyre", "tone_ring", "hub_cap", "brake_drum", "rear_bearing", "rear_core", "ring_screw"),
-         "front": ("front_wheel", "front_tyre", "front_bearing", "front_core")}
-# The brake, from the CAD model: the arm's axis and swing, the cam's axis and turn (y, z, degrees).
-ARM, CAM = (.297, .1785, 11.0), (.342, .2078, 130.0)
-SPRING_TOP = .304
-ON_ARM = ("brake_arm_", "brake_key_", "spring_lever_", "cam_roller_", "arm_magnet_")
-# Left out of the close-up, so that the brake shows.
-COVERS = ("chassis", "brake_housing", "brake_plate", "brake_board", "axle_", "motor_cable", "brake_cable", "housing_screw",
-          "plate_screw", "speed_", "basket", "body_strap", "c_spring", "wrist_strap")
+ROLLS = {"rear": "rear_wheel_", "front": "front_wheel_"}       # each wheel is one part: rim, tyre and hub
+# The brake unit, from the CAD model. One cam lets one spring pull a tilting bar, and
+# the bar pulls both hubs' brake arms through two short cables.
+ARM = (.297, .1785, 11.0)                                       # the arms' axis (y, z), and how far they swing
+CAM = (.386, .228, 70.0)                                        # the camshaft's axis (y, z), and how far it turns
+BAR = .0086                                                     # how far the spring pulls the bar
+# Left out of the close-up, so that the brake unit shows.
+COVERS = ("chassis", "brake_cover", "cover_screw", "brake_pedal", "pedal_screw", "unit_cable", "release_key", "tray", "body_",
+          "mattress", "long_spring", "safety_loop", "wrist_strap", "brake_board")
 
 
 class Stroller:
@@ -601,6 +601,7 @@ class Stroller:
         self.root = bpy.data.objects.new("stroller", None)
         COL.objects.link(self.root)
         self.parts, self.rest, mats = {}, {}, {}
+        steel = material("spokes", "#cfd4d7", .22, 1.0)
         for b in d["bodies"]:
             q = d["shapes"][b["shape"]]
             xyz = np.frombuffer(base64.b64decode(q["positions"]), "<f4").reshape(-1, 3) * .001
@@ -618,14 +619,22 @@ class Stroller:
             m.translation *= .001
             ob.matrix_local = m
             self.parts[name], self.rest[name] = ob, m
-        self.radius = {q: max(self.parts[q + "_tyre_l"].dimensions) / 2 for q in ROLLS}
+            if "_wheel_" in name:                        # one part in the CAD: cream tyre and rim, bare steel spokes and hub
+                ob.data.materials.append(steel)
+                shiny = np.zeros(len(tri), np.int32)
+                for face, made in zip(q["faces"], b["faces"]):
+                    if not {"tyre", "upper_tread", "lower_tread", "rim"} & set(made["features"]):
+                        shiny[face["first"]:face["first"] + face["count"]] = 1
+                ob.data.polygons.foreach_set("material_index", shiny)
+        self.radius = {q: max(self.parts[q + "_wheel_l"].dimensions) / 2 for q in ROLLS}
+        self.axis = {q: sum((self.rest[q + "_wheel_l"] @ Vector(c) for c in self.parts[q + "_wheel_l"].bound_box), Vector()) / 8 for q in ROLLS}
         self.top = max((self.rest[n] @ Vector(c)).z for n, o in self.parts.items() for c in o.bound_box)
         print("tyres", {q: round(v, 4) for q, v in self.radius.items()})
         self.light = material("light", TEAL, .4, emit=3)
         self.parts["light_ring"].data.materials[0] = self.light
-        self.solid = {n: self.parts[n].data.materials[0] for n in self.parts if n.startswith("brake_shoe")}
+        self.solid = {n: self.parts[n].data.materials[0] for n in self.parts if n in ("tilt_bar", "brake_arm_l", "brake_arm_r")}
         self.look = None
-        self.hot = material("shoes", "#ffa23a", .4, 0, emit=.25)
+        self.hot = material("pulled", "#ffa23a", .4, 0, emit=.25)
 
     def turn(self, name, axis_point, axis, angle, slide=(0, 0, 0)):
         c = Vector(axis_point)
@@ -637,19 +646,15 @@ class Stroller:
             r = self.radius[end]
             for n in self.parts:
                 if n.startswith(names):
-                    c = self.rest[end + "_tyre_l"].translation     # all four turn about x
+                    c = self.axis[end]     # all four turn about x
                     self.turn(n, c, "X", q["rolled"] / r)
+        on = q["brake"]
         for side in "lr":
-            cam = CAM[2] * q["brake"]
-            on = min(1.0, max(0.0, (cam - 22) / 45))          # the lever drops off the cam's nose
-            for n in self.parts:
-                if n.startswith(ON_ARM) and side in n.split("_")[2:]:
-                    self.turn(n, (0, *ARM[:2]), "X", math.radians(ARM[2]) * on)
-            self.turn("brake_cam_" + side, (0, *CAM[:2]), "X", math.radians(cam))
-            lift = math.radians(ARM[2]) * on * .075                     # the spring pulls the lever up to its peg
-            k = 1 - lift / (SPRING_TOP - .189)
-            self.parts["brake_spring_" + side].matrix_local = (Matrix.Translation((0, 0, SPRING_TOP)) @ Matrix.Diagonal((1, 1, k, 1)) @
-                                                               Matrix.Translation((0, 0, -SPRING_TOP)) @ self.rest["brake_spring_" + side])
+            self.turn("brake_arm_" + side, (0, *ARM[:2]), "X", math.radians(ARM[2]) * on)
+        self.turn("camshaft", (0, *CAM[:2]), "X", -math.radians(CAM[2]) * on)
+        self.turn("key_plug", (0, *CAM[:2]), "X", -math.radians(CAM[2]) * on)
+        self.turn("motor_claw", (0, *CAM[:2]), "X", -math.radians(40) * on)
+        self.parts["tilt_bar"].matrix_local = Matrix.Translation((0, BAR * on, 0)) @ self.rest["tilt_bar"]
         self.turn("lidar_head", (0, 0, .34), "Z", -seconds * 2 * math.pi * 1.3)
         # Touching a material makes Cycles rebuild it, so only when it changes.
         color, power = {"LOCKING": (AMBER, 7), "LOCKED": (AMBER, 7), "FAULT": (RED, 9),
@@ -675,8 +680,7 @@ CAMS = {  # position, target, lens, f-stop
     "scan": ((-2.25, 1.85, .82), (.02, .02, .46), 30, 5.6),
     "pass": ((2.65, -4.15, 1.72), (-.05, 1.0, .60), 31, 8.0),
     "approach": ((-2.80, -1.45, 1.30), (.22, 1.32, .62), 29, 8.0),
-    "brake": ((-.010, .270, .265), (.245, .328, .182), 36, 13.0),
-    "held": ((-3.05, -.35, 1.36), (0, .62, .80), 28, 5.6),
+    "brake": ((.10, .74, .56), (.02, .318, .195), 34, 16.0),
     "release": ((3.05, .95, 1.20), (0, -.25, .72), 27, 6.3),
     "letgo": ((3.75, -3.55, 1.05), (-.10, -3.05, .62), 27, 6.3),
 }
@@ -697,7 +701,8 @@ def moving_points(q, shot, relit):
     """World points whose picture, or shadow, may differ from the empty set."""
     pts = []
     if shot == "brake":
-        return [Vector((x, y, z)) for x in (.19, .29) for y in (.26, .41) for z in (.115, .32)]
+        pts = [Vector((x, y, z)) for x in (-.28, .28) for y in (.23, .42) for z in (.15, .27)]
+        return pts + [p + SUN * (p.z / -SUN.z) for p in pts]
     for d in q["people"].values():
         for p, r in ([(d["head"], .16), (d["neck"], .22), (d["chest"], .22), (d["pelvis"], .22)] +
                      [(g[k], .16) for g in d["legs"] for k in ("knee", "ankle")] +

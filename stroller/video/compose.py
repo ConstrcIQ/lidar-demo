@@ -265,15 +265,14 @@ def snowfall(c, s, depth, seconds):
 
 # ---- words and gauges -------------------------------------------------------
 
-WORDS = {
-    "title": ("A Danish winter stroller", "It locks its own wheels when someone walks up to it."),
-    "scan": ("A LiDAR under the seat watches the ground", "One flat sheet of light at shin height, just above the wheels. No camera, and falling snow is filtered out."),
-    "pass": ("Someone walks past: the wheels stay free", "It follows their boots, and sees that their path misses the stroller."),
-    "approach": ("Footsteps closing in: it locks", "A foot that stands still while its owner keeps moving is a footstep."),
-    "brake": ("A brake closes inside each rear wheel", "Slowed down 12 times. A motor lets a spring go, and the spring holds the brake on without power."),
-    "held": ("A stranger's hand does not release it", "Without the parent's phone or fob, it takes ten seconds with the buzzer sounding."),
-    "release": ("The parent releases it", "A hand on the grip, the fob in a pocket, and a half-second press."),
-    "letgo": ("Let go while walking, and it stops itself", "It brakes about half a second later. On trodden snow it stops in about {:.1f} m."),
+WORDS = {                                    # one short line a shot
+    "title": "A Danish winter pram that brakes by itself",
+    "scan": "A LiDAR watches the ground. No camera.",
+    "pass": "Someone walks past: the wheels stay free",
+    "approach": "Someone walks up: it brakes",
+    "brake": "One motor lets one spring brake both wheels",
+    "release": "The parent holds the handle and presses to release it",
+    "letgo": "Let go, and it stops by itself",
 }
 
 
@@ -287,24 +286,16 @@ def text(c, s, x, y, f, color=PAPER, alpha=1.0, shadow=True):
 
 def caption(c, shot, k, n):
     a = ease(k / 10) * ease((n - 1 - k) / 8 + .05)
-    big, small = WORDS[shot]
-    small = small.format(STORY["stopped_in"])
-    g = skia.GradientShader.MakeLinear([skia.Point(0, H - 380), skia.Point(0, H)], [0x00101817, 0xC4101817])
+    g = skia.GradientShader.MakeLinear([skia.Point(0, H - 300), skia.Point(0, H)], [0x00101817, 0xB8101817])
     p = skia.Paint()
     p.setShader(g)
-    c.drawRect(skia.Rect(0, H - 380, W, H), p)
-    y = H - 128 + (1 - ease(k / 12)) * 14
-    if shot == "title":
-        text(c, big, 96, y - 8, font(92, True), alpha=a)
-        text(c, small, 100, y + 54, font(36), alpha=.95 * a)
-    else:
-        text(c, big, 96, y, font(58, True), alpha=a)
-        text(c, small, 98, y + 52, font(31), alpha=.92 * a)
+    c.drawRect(skia.Rect(0, H - 300, W, H), p)
+    text(c, WORDS[shot], 96, H - 84 + (1 - ease(k / 12)) * 14, font(68 if shot == "title" else 58, True), alpha=a)
 
 
 def status(c, q, shot):
-    state = {"SETTLE": ("Parked, watching", TEAL), "WATCH": ("Parked, watching", TEAL), "LOCKING": ("Locking", AMBER),
-             "LOCKED": ("Wheels locked", AMBER), "DRIVE": ("Released", PAPER)}[q["state"]]
+    state = {"SETTLE": ("Watching", TEAL), "WATCH": ("Watching", TEAL), "LOCKING": ("Braking", AMBER),
+             "LOCKED": ("Brakes on", AMBER), "DRIVE": ("Brakes off", PAPER)}[q["state"]]
     if q["state"] in ("LOCKING", "LOCKED") and not q["stopped"] and shot == "letgo":
         state = ("Braking", AMBER)
     f = font(30, True)
@@ -320,56 +311,6 @@ def status(c, q, shot):
     w = f.measureText(s) + 44
     c.drawRRect(skia.RRect.MakeRectXY(skia.Rect(W - 96 - w, 80, W - 96, 128), 24, 24), paint(INK, .60))
     c.drawString(s, W - 74 - w, 112, f, paint(PAPER, .92))
-
-
-def radar(c, q, marks, i, amount):
-    """The same scan from above, as the firmware has it."""
-    # Bottom right while somebody passes, top left while somebody comes up, clear of both and of the pram.
-    R = 160 if q["shot"] == "pass" else 180
-    cx, cy, m = (W - 96 - R, H - 56 - R, R / 4.6) if q["shot"] == "pass" else (96 + R, 160 + R, R / 4.6)
-    c.save()
-    c.drawCircle(cx, cy, R, paint(INK, .88 * amount))
-    clip = skia.Path()
-    clip.addCircle(cx, cy, R)
-    c.clipPath(clip, True)
-
-    def at(x, y):
-        return cx + x * m, cy - y * m                # seen from above, parent's side up
-    for r in (1, 2, 3, 4):
-        c.drawCircle(cx, cy, r * m, paint(PAPER, .10 * amount, stroke=1.2))
-    x, y = at(-.31, .48)
-    c.drawRRect(skia.RRect.MakeRectXY(skia.Rect(x, y, x + .62 * m, y + .94 * m), 5, 5), paint(PAPER, .92 * amount))
-    for x, y in q["scan"]:
-        if fg_dist(x, y) > .02:
-            c.drawCircle(*at(x, y), 2.0, paint(TEAL, .9 * amount))
-    for (x, y), born in marks:
-        if born <= i:
-            c.drawCircle(*at(x, y), 4.6, paint(AMBER, .85 * amount, stroke=1.8))
-    t = main_track(q)
-    if t:
-        x, y = t["pos"]
-        c.drawCircle(*at(x, y), 7, paint(AMBER, amount))
-        v = t["vel"]
-        if math.hypot(*v) > .2:
-            c.drawLine(*at(x, y), *at(x + v[0] * 1.4, y + v[1] * 1.4), paint(AMBER, .8 * amount, stroke=3))
-    c.restore()
-    c.drawCircle(cx, cy, R, paint(PAPER, .28 * amount, stroke=1.5))
-    if t:
-        d = f"{t['dist']:.1f} m"
-        f, g = font(40, True), font(24)
-        n = t["closing"]
-        s = ("path misses the stroller" if q["shot"] == "pass" else
-             f"{n} footstep{'s' if n != 1 else ''} closing in" if n else "finding footsteps")
-
-        def left(words, face):                       # beside the low gauge, under the high one
-            w = face.measureText(words)
-            return cx - R - 30 - w if q["shot"] == "pass" else cx - w / 2
-        y = cy + 8 if q["shot"] == "pass" else cy + R + 62
-        wide = max(f.measureText(d), g.measureText(s))
-        x = left(s, g) if wide == g.measureText(s) else left(d, f)
-        c.drawRRect(skia.RRect.MakeRectXY(skia.Rect(x - 20, y - 46, x + wide + 20, y + 52), 14, 14), paint(INK, .62 * amount))
-        text(c, d, left(d, f), y, f, AMBER if t["threat"] or q["state"] in ("LOCKING", "LOCKED") else PAPER, amount)
-        text(c, s, left(s, g), y + 36, g, alpha=.92 * amount)
 
 
 def fg_dist(x, y):
@@ -393,21 +334,17 @@ def end_card(c, k, base):
     a = ease((k - 6) / 14)
     w = RESULTS["snow"]
     good, late, free, others = (w[x] for x in ("in_time", "approaches", "stayed_free", "others"))
-    text(c, "In simulated snowfall", 160, 208, font(40), 0xFF9FE9E2, a, False)
-    for j, (big, line1, line2) in enumerate((
-            (f"{100 * good / late:.1f}%", "of approaches locked before the person", f"could reach the stroller ({late:,} walk-ups and run-ups)"),
-            (f"{100 * (others - free) / others:.1f}%", "of other situations locked it needlessly", f"({others:,} with people passing, standing about, or nobody there)"))):
+    for j, (big, line) in enumerate(((f"{100 * good / late:.1f}%", "of people walking up: brakes on in time"),
+                                     (f"{100 * (others - free) / others:.1f}%", "of other situations: brakes on for nothing"))):
         b = ease((k - 10 - 9 * j) / 14)
-        y = 390 + j * 200
+        y = 360 + j * 200
         c.drawString(big, 160, y, font(132, True), paint(PAPER if j else AMBER, b))
-        c.drawString(line1, 640, y - 52, font(40), paint(PAPER, b))
-        c.drawString(line2, 640, y + 2, font(32), paint(PAPER, .75 * b))
+        c.drawString(line, 640, y - 24, font(44), paint(PAPER, b))
     b = ease((k - 34) / 14)
-    c.drawLine(160, 712, W - 160, 712, paint(PAPER, .25 * b, stroke=1.5))
-    for j, line in enumerate(("On ice, locked wheels can still slide. Keep hold of it on a slope.",
-                              "This is a design and a simulation. Nothing has been built or tried on real hardware yet,",
-                              "and it is not ready for a child.")):
-        c.drawString(line, 160, 786 + 48 * j + 14 * (j > 0), font(34), paint(AMBER if j == 0 else PAPER, b))
+    c.drawLine(160, 690, W - 160, 690, paint(PAPER, .25 * b, stroke=1.5))
+    for j, line in enumerate(("From a computer simulation in falling snow. Nothing has been built yet.",
+                              "Braked wheels can still slide on ice. It isn't ready for a child.")):
+        c.drawString(line, 160, 780 + 60 * j, font(38), paint(AMBER if j else PAPER, b))
 
 
 # ---- frames -----------------------------------------------------------------
@@ -466,8 +403,6 @@ def frame(i):
     c.restore()
     caption(c, shot, k, q["n"])
     status(c, q, shot)
-    if shot in ("pass", "approach"):
-        radar(c, q, marks, i, ease(k / 10))
     fade = 1 - ease(i / 12)
     if fade > 0:
         c.drawRect(skia.Rect(0, 0, W, H), paint(0xFF0F1A19, fade))
