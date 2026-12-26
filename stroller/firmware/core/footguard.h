@@ -58,6 +58,9 @@ typedef struct {
 
     float aim_spread;                /* act only once aim is known this well  */
 
+    float snow_on;                   /* lone echoes per scan that mean snowfall*/
+    int   blocked_max;               /* beams that may end on a dirty window  */
+
     /* Lock policy */
     float lock_max_speed;            /* never drive the pins in above this    */
     float runaway_max_speed;         /* ...or this, if it is rolling away     */
@@ -68,6 +71,9 @@ typedef struct {
     uint32_t button_lock_ms;         /* a press this long locks               */
     uint32_t button_free_ms;         /* ...and frees, with grip and key       */
     uint32_t override_ms;            /* ...or with grip alone, buzzer sounding*/
+    uint32_t start_ms;               /* after power-on: watch, move nothing   */
+    uint32_t alone_ms;               /* gripped but standing still, no key    */
+    uint32_t idle_ms;                /* ...with the key: lock after this long */
     uint32_t scan_timeout_ms, pin_timeout_ms;
 } fg_config;
 
@@ -88,11 +94,12 @@ typedef enum {
     FG_TOUCH,      /* something came within touching distance                 */
     FG_TAMPER,     /* handle gripped without the paired key                   */
     FG_MOVED,      /* parked stroller started rolling                         */
-    FG_SENSOR,     /* LiDAR silent while parked                               */
+    FG_SENSOR,     /* LiDAR silent, covered or snowed over while parked       */
     FG_BATTERY,    /* lock while there is still charge to do it               */
     FG_REMOTE,     /* lock button in the app                                  */
     FG_BUTTON,     /* lock button on the handle                               */
-    FG_RESTART     /* the pins were already in when the power came on         */
+    FG_RESTART,    /* the pins were already in when the power came on         */
+    FG_IDLE        /* stood still for long with a hand on it                  */
 } fg_reason;
 
 typedef struct {
@@ -111,7 +118,11 @@ typedef struct {
     fg_state  state;
     fg_reason reason;
     bool      lock;        /* command to the pin actuators                    */
+    bool      hold;        /* just powered on: leave the actuators alone      */
     bool      buzzer;
+    bool      seated;      /* a pin is in a slot. Locked without it: blink, and
+                              the parent rocks it until the pin drops in      */
+    bool      attention;   /* LiDAR blind, battery low or a pin sensor wrong  */
 } fg_outputs;
 
 typedef struct {
@@ -145,6 +156,8 @@ typedef struct {
     uint16_t   scans;
     uint8_t    touch_scans, clear_scans;
     bool       touch_armed;
+    float      snow;        /* lone echoes per scan, averaged                  */
+    uint8_t    blind_scans;
     fg_reason  alarm;       /* perception verdict of the latest scan          */
     /* policy */
     fg_outputs out;
@@ -153,8 +166,8 @@ typedef struct {
     float      slowest;     /* since it was let go                            */
     float      travel;      /* at the last tick                               */
     uint32_t   state_ms, grip_ms, still_ms, tick_ms;
-    uint32_t   button_ms, boot_ms;
-    bool       grip_raw, ticked;
+    uint32_t   button_ms, boot_ms, key_ms;
+    bool       grip_raw, ticked, booted;
     bool       button_raw, button_used;     /* this press has done its job    */
     uint8_t    retries;
 } fg_t;

@@ -1,236 +1,472 @@
 {
- "in_time": 2088,
- "approaches": 2100,
- "stayed_free": 1790,
- "others": 1800,
- "situations": [
-  {
-   "name": "walk_up",
-   "must": true,
-   "runs": 300,
-   "right": 300,
-   "lo": 0.9873565700022642,
-   "hi": 0.9999999999999998,
-   "why": {
-    "footsteps": 295,
-    "collision": 5
+ "snow": {
+  "in_time": 2075,
+  "approaches": 2100,
+  "stayed_free": 1778,
+  "others": 1800,
+  "situations": [
+   {
+    "name": "walk_up",
+    "must": true,
+    "runs": 300,
+    "right": 298,
+    "lo": 0.9760219257685385,
+    "hi": 0.9981698899670289,
+    "why": {
+     "footsteps": 286,
+     "collision": 14
+    },
+    "p5": 1.1491774260997771,
+    "median": 1.6550658345222473
    },
-   "p5": 1.2491573572158814,
-   "median": 1.7025190591812134
-  },
-  {
-   "name": "slow_walk_up",
-   "must": true,
-   "runs": 300,
-   "right": 300,
-   "lo": 0.9873565700022642,
-   "hi": 0.9999999999999998,
-   "why": {
-    "footsteps": 295,
-    "collision": 5
+   {
+    "name": "slow_walk_up",
+    "must": true,
+    "runs": 300,
+    "right": 300,
+    "lo": 0.9873565700022642,
+    "hi": 0.9999999999999998,
+    "why": {
+     "footsteps": 287,
+     "collision": 13
+    },
+    "p5": 0.8365799903869628,
+    "median": 1.1697279214859009
    },
-   "p5": 0.9448878198862076,
-   "median": 1.2332991361618042
-  },
-  {
-   "name": "run_up",
-   "must": true,
-   "runs": 300,
-   "right": 293,
-   "lo": 0.9526274456671211,
-   "hi": 0.9886524844017044,
-   "why": {
-    "footsteps": 273,
-    "collision": 27
+   {
+    "name": "run_up",
+    "must": true,
+    "runs": 300,
+    "right": 284,
+    "lo": 0.9151301612527314,
+    "hi": 0.966908374615958,
+    "why": {
+     "footsteps": 262,
+     "collision": 36,
+     "touch": 2
+    },
+    "p5": 0.47037177681922915,
+    "median": 2.577084541320801
    },
-   "p5": 1.104922068119049,
-   "median": 2.547184705734253
-  },
-  {
-   "name": "child_walks_up",
-   "must": true,
-   "runs": 300,
-   "right": 300,
-   "lo": 0.9873565700022642,
-   "hi": 0.9999999999999998,
-   "why": {
-    "footsteps": 268,
-    "collision": 32
+   {
+    "name": "child_walks_up",
+    "must": true,
+    "runs": 300,
+    "right": 299,
+    "lo": 0.9813628354450568,
+    "hi": 0.9994113574238593,
+    "why": {
+     "footsteps": 231,
+     "collision": 69
+    },
+    "p5": 0.8143633604049683,
+    "median": 1.1794282793998718
    },
-   "p5": 0.8526258558034897,
-   "median": 1.282235026359558
-  },
-  {
-   "name": "long_skirt_walks_up",
-   "must": true,
-   "runs": 300,
-   "right": 300,
-   "lo": 0.9873565700022642,
-   "hi": 0.9999999999999998,
-   "why": {
-    "collision": 268,
-    "footsteps": 32
+   {
+    "name": "long_skirt_walks_up",
+    "must": true,
+    "runs": 300,
+    "right": 300,
+    "lo": 0.9873565700022642,
+    "hi": 0.9999999999999998,
+    "why": {
+     "collision": 269,
+     "footsteps": 31
+    },
+    "p5": 0.819349205493927,
+    "median": 1.0974937081336975
    },
-   "p5": 0.7931548863649368,
-   "median": 1.0647664070129395
-  },
-  {
-   "name": "waits_then_comes",
-   "must": true,
-   "runs": 300,
-   "right": 297,
-   "lo": 0.9710159953649372,
-   "hi": 0.9965934432372819,
-   "why": {
-    "footsteps": 260,
-    "collision": 40
+   {
+    "name": "waits_then_comes",
+    "must": true,
+    "runs": 300,
+    "right": 297,
+    "lo": 0.9710159953649372,
+    "hi": 0.9965934432372819,
+    "why": {
+     "footsteps": 240,
+     "collision": 60
+    },
+    "p5": 0.7491539388895035,
+    "median": 1.1629217267036438
    },
-   "p5": 0.6210139036178589,
-   "median": 1.1626271605491638
-  },
-  {
-   "name": "one_of_a_crowd_comes",
-   "must": true,
-   "runs": 300,
-   "right": 298,
-   "lo": 0.9760219257685385,
-   "hi": 0.9981698899670289,
-   "why": {
-    "footsteps": 287,
-    "collision": 12,
-    "touch": 1
+   {
+    "name": "one_of_a_crowd_comes",
+    "must": true,
+    "runs": 300,
+    "right": 297,
+    "lo": 0.9710159953649372,
+    "hi": 0.9965934432372819,
+    "why": {
+     "footsteps": 274,
+     "collision": 24,
+     "touch": 1
+    },
+    "p5": 0.9462826699018478,
+    "median": 1.555903136730194
    },
-   "p5": 1.1272634983062744,
-   "median": 1.6356675028800964
-  },
-  {
-   "name": "walks_past",
-   "must": false,
-   "runs": 300,
-   "right": 300,
-   "lo": 0.9873565700022642,
-   "hi": 0.9999999999999998,
-   "why": {},
-   "p5": null,
-   "median": null
-  },
-  {
-   "name": "runs_past",
-   "must": false,
-   "runs": 300,
-   "right": 299,
-   "lo": 0.9813628354450568,
-   "hi": 0.9994113574238593,
-   "why": {
-    "footsteps": 1
+   {
+    "name": "walks_past",
+    "must": false,
+    "runs": 300,
+    "right": 300,
+    "lo": 0.9873565700022642,
+    "hi": 0.9999999999999998,
+    "why": {},
+    "p5": null,
+    "median": null
    },
-   "p5": 1.075743556022644,
-   "median": 1.075743556022644
-  },
-  {
-   "name": "crowd_walks_past",
-   "must": false,
-   "runs": 300,
-   "right": 299,
-   "lo": 0.9813628354450568,
-   "hi": 0.9994113574238593,
-   "why": {
-    "footsteps": 1
+   {
+    "name": "runs_past",
+    "must": false,
+    "runs": 300,
+    "right": 296,
+    "lo": 0.9662239391535501,
+    "hi": 0.9948031223153204,
+    "why": {
+     "footsteps": 2,
+     "collision": 2
+    },
+    "p5": 1.2451469480991364,
+    "median": 1.5448688864707947
    },
-   "p5": 1.7962405681610107,
-   "median": 1.7962405681610107
-  },
-  {
-   "name": "stands_about",
-   "must": false,
-   "runs": 300,
-   "right": 292,
-   "lo": 0.9482704597024538,
-   "hi": 0.9864270932330232,
-   "why": {
-    "footsteps": 8
+   {
+    "name": "crowd_walks_past",
+    "must": false,
+    "runs": 300,
+    "right": 297,
+    "lo": 0.9710159953649372,
+    "hi": 0.9965934432372819,
+    "why": {
+     "footsteps": 3
+    },
+    "p5": 1.0597011685371398,
+    "median": 1.3922293186187744
    },
-   "p5": 1.496698397397995,
-   "median": 1.5566163659095764
-  },
-  {
-   "name": "parent_steps_away",
-   "must": false,
-   "runs": 300,
-   "right": 300,
-   "lo": 0.9873565700022642,
-   "hi": 0.9999999999999998,
-   "why": {},
-   "p5": null,
-   "median": null
-  },
-  {
-   "name": "nobody_there",
-   "must": false,
-   "runs": 300,
-   "right": 300,
-   "lo": 0.9873565700022642,
-   "hi": 0.9999999999999998,
-   "why": {},
-   "p5": null,
-   "median": null
-  },
-  {
-   "name": "brushes_past",
-   "must": null,
-   "runs": 300,
-   "right": 27,
-   "lo": 0.06258980739496589,
-   "hi": 0.12777780520317733,
-   "why": {
-    "footsteps": 29,
-    "collision": 1
+   {
+    "name": "stands_about",
+    "must": false,
+    "runs": 300,
+    "right": 285,
+    "lo": 0.9191522802928904,
+    "hi": 0.9694686327091474,
+    "why": {
+     "collision": 4,
+     "footsteps": 11
+    },
+    "p5": 1.526833462715149,
+    "median": 1.626440167427063
    },
-   "p5": 0.4824682384729385,
-   "median": 0.959909051656723
-  },
-  {
-   "name": "dog_trots_up",
-   "must": null,
-   "runs": 300,
-   "right": 300,
-   "lo": 0.9873565700022642,
-   "hi": 0.9999999999999998,
-   "why": {
-    "footsteps": 257,
-    "collision": 43
+   {
+    "name": "parent_steps_away",
+    "must": false,
+    "runs": 300,
+    "right": 300,
+    "lo": 0.9873565700022642,
+    "hi": 0.9999999999999998,
+    "why": {},
+    "p5": null,
+    "median": null
    },
-   "p5": 0.8286831885576248,
-   "median": 1.5394901633262634
-  },
-  {
-   "name": "ball_rolls_up",
-   "must": null,
-   "runs": 300,
-   "right": 300,
-   "lo": 0.9873565700022642,
-   "hi": 0.9999999999999998,
-   "why": {
-    "collision": 299,
-    "footsteps": 1
+   {
+    "name": "nobody_there",
+    "must": false,
+    "runs": 300,
+    "right": 300,
+    "lo": 0.9873565700022642,
+    "hi": 0.9999999999999998,
+    "why": {},
+    "p5": null,
+    "median": null
    },
-   "p5": 0.8018976897001266,
-   "median": 1.1685927510261536
-  },
-  {
-   "name": "cart_rolls_up",
-   "must": null,
-   "runs": 300,
-   "right": 299,
-   "lo": 0.9813628354450568,
-   "hi": 0.9994113574238593,
-   "why": {
-    "collision": 286,
-    "footsteps": 14
+   {
+    "name": "brushes_past",
+    "must": null,
+    "runs": 300,
+    "right": 85,
+    "lo": 0.23533002872803954,
+    "hi": 0.3368154576043126,
+    "why": {
+     "footsteps": 85
+    },
+    "p5": 0.6008021593093872,
+    "median": 1.0950285196304321
    },
-   "p5": 0.6890439331531525,
-   "median": 0.9865462779998779
-  }
- ],
- "seed0": 200000
+   {
+    "name": "dog_trots_up",
+    "must": null,
+    "runs": 300,
+    "right": 46,
+    "lo": 0.11696581414513027,
+    "hi": 0.1984669639866331,
+    "why": {
+     "footsteps": 147,
+     "collision": 67,
+     "touch": 75
+    },
+    "p5": 0.0,
+    "median": 0.17346125841140747
+   },
+   {
+    "name": "ball_rolls_up",
+    "must": null,
+    "runs": 300,
+    "right": 292,
+    "lo": 0.9482704597024538,
+    "hi": 0.9864270932330232,
+    "why": {
+     "collision": 298,
+     "footsteps": 2
+    },
+    "p5": 0.7528636574745179,
+    "median": 1.1874961256980896
+   },
+   {
+    "name": "cart_rolls_up",
+    "must": null,
+    "runs": 300,
+    "right": 293,
+    "lo": 0.9526274456671211,
+    "hi": 0.9886524844017044,
+    "why": {
+     "collision": 283,
+     "footsteps": 15,
+     "touch": 2
+    },
+    "p5": 0.6022390276193619,
+    "median": 1.1019060015678406
+   }
+  ]
+ },
+ "dry": {
+  "in_time": 2095,
+  "approaches": 2100,
+  "stayed_free": 1789,
+  "others": 1800,
+  "situations": [
+   {
+    "name": "walk_up",
+    "must": true,
+    "runs": 300,
+    "right": 300,
+    "lo": 0.9873565700022642,
+    "hi": 0.9999999999999998,
+    "why": {
+     "footsteps": 297,
+     "collision": 3
+    },
+    "p5": 1.1701285064220428,
+    "median": 1.7005738019943237
+   },
+   {
+    "name": "slow_walk_up",
+    "must": true,
+    "runs": 300,
+    "right": 300,
+    "lo": 0.9873565700022642,
+    "hi": 0.9999999999999998,
+    "why": {
+     "footsteps": 290,
+     "collision": 10
+    },
+    "p5": 0.924188083410263,
+    "median": 1.2178374528884888
+   },
+   {
+    "name": "run_up",
+    "must": true,
+    "runs": 300,
+    "right": 297,
+    "lo": 0.9710159953649372,
+    "hi": 0.9965934432372819,
+    "why": {
+     "footsteps": 275,
+     "collision": 25
+    },
+    "p5": 1.4548518121242524,
+    "median": 2.499630928039551
+   },
+   {
+    "name": "child_walks_up",
+    "must": true,
+    "runs": 300,
+    "right": 300,
+    "lo": 0.9873565700022642,
+    "hi": 0.9999999999999998,
+    "why": {
+     "footsteps": 262,
+     "collision": 38
+    },
+    "p5": 0.8311903059482575,
+    "median": 1.3033527135849
+   },
+   {
+    "name": "long_skirt_walks_up",
+    "must": true,
+    "runs": 300,
+    "right": 300,
+    "lo": 0.9873565700022642,
+    "hi": 0.9999999999999998,
+    "why": {
+     "collision": 264,
+     "footsteps": 36
+    },
+    "p5": 0.8171187490224838,
+    "median": 1.0786084532737732
+   },
+   {
+    "name": "waits_then_comes",
+    "must": true,
+    "runs": 300,
+    "right": 300,
+    "lo": 0.9873565700022642,
+    "hi": 0.9999999999999998,
+    "why": {
+     "footsteps": 253,
+     "collision": 47
+    },
+    "p5": 0.7662900537252426,
+    "median": 1.2035642862319946
+   },
+   {
+    "name": "one_of_a_crowd_comes",
+    "must": true,
+    "runs": 300,
+    "right": 298,
+    "lo": 0.9760219257685385,
+    "hi": 0.9981698899670289,
+    "why": {
+     "footsteps": 291,
+     "collision": 8,
+     "touch": 1
+    },
+    "p5": 1.1012717485427856,
+    "median": 1.6392488479614258
+   },
+   {
+    "name": "walks_past",
+    "must": false,
+    "runs": 300,
+    "right": 300,
+    "lo": 0.9873565700022642,
+    "hi": 0.9999999999999998,
+    "why": {},
+    "p5": null,
+    "median": null
+   },
+   {
+    "name": "runs_past",
+    "must": false,
+    "runs": 300,
+    "right": 300,
+    "lo": 0.9873565700022642,
+    "hi": 0.9999999999999998,
+    "why": {},
+    "p5": null,
+    "median": null
+   },
+   {
+    "name": "crowd_walks_past",
+    "must": false,
+    "runs": 300,
+    "right": 300,
+    "lo": 0.9873565700022642,
+    "hi": 0.9999999999999998,
+    "why": {},
+    "p5": null,
+    "median": null
+   },
+   {
+    "name": "stands_about",
+    "must": false,
+    "runs": 300,
+    "right": 289,
+    "lo": 0.9355455130036123,
+    "hi": 0.9794049085318194,
+    "why": {
+     "footsteps": 10,
+     "collision": 1
+    },
+    "p5": 1.537195861339569,
+    "median": 1.6047866344451904
+   },
+   {
+    "name": "parent_steps_away",
+    "must": false,
+    "runs": 300,
+    "right": 300,
+    "lo": 0.9873565700022642,
+    "hi": 0.9999999999999998,
+    "why": {},
+    "p5": null,
+    "median": null
+   },
+   {
+    "name": "nobody_there",
+    "must": false,
+    "runs": 300,
+    "right": 300,
+    "lo": 0.9873565700022642,
+    "hi": 0.9999999999999998,
+    "why": {},
+    "p5": null,
+    "median": null
+   },
+   {
+    "name": "brushes_past",
+    "must": null,
+    "runs": 300,
+    "right": 19,
+    "lo": 0.04091655604878176,
+    "hi": 0.09679203948257406,
+    "why": {
+     "footsteps": 21
+    },
+    "p5": 0.4967758059501648,
+    "median": 1.1394104957580566
+   },
+   {
+    "name": "dog_trots_up",
+    "must": null,
+    "runs": 300,
+    "right": 113,
+    "lo": 0.3237194319344521,
+    "hi": 0.43273261413165603,
+    "why": {
+     "footsteps": 202,
+     "touch": 27,
+     "collision": 70
+    },
+    "p5": 0.0,
+    "median": 0.3514620363712311
+   },
+   {
+    "name": "ball_rolls_up",
+    "must": null,
+    "runs": 300,
+    "right": 298,
+    "lo": 0.9760219257685385,
+    "hi": 0.9981698899670289,
+    "why": {
+     "collision": 300
+    },
+    "p5": 0.8329332709312439,
+    "median": 1.1720285415649414
+   },
+   {
+    "name": "cart_rolls_up",
+    "must": null,
+    "runs": 300,
+    "right": 300,
+    "lo": 0.9873565700022642,
+    "hi": 0.9999999999999998,
+    "why": {
+     "collision": 281,
+     "footsteps": 19
+    },
+    "p5": 0.7057133823633194,
+    "median": 1.096482515335083
+   }
+  ]
+ }
 }

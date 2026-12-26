@@ -156,12 +156,13 @@ def scene_depth(s, q):
     for p in q["people"].values():
         for g in p["legs"]:
             hip, knee, ankle = (np.array(g[k]) for k in ("hip", "knee", "ankle"))
-            for a, b, r0, r1 in ((hip, knee, .080, .055), (knee, ankle, .055, .053)):
+            for a, b, r0, r1 in ((hip, knee, .094, .066), (knee, ankle, .066, .070)):
                 for j in range(4):                       # legs taper
                     capsule_depth(s, a + (b - a) * j / 4, a + (b - a) * (j + 1) / 4, r0 + (r1 - r0) * (j + .5) / 4, d)
             f = np.array([math.cos(p["heading"]), math.sin(p["heading"]), 0])
-            capsule_depth(s, np.array(g["ankle"]) - .05 * f - [0, 0, .03], np.array(g["ankle"]) + .17 * f - [0, 0, .045], .04, d)
-        capsule_depth(s, p["pelvis"], p["neck"], .17, d)
+            capsule_depth(s, np.array(g["ankle"]) - .05 * f - [0, 0, .03], np.array(g["ankle"]) + .17 * f - [0, 0, .045], .046, d)
+        capsule_depth(s, np.array(p["pelvis"]) - [0, 0, .22], p["neck"], .19, d)
+        capsule_depth(s, p["neck"], np.array(p["head"]) + [0, 0, .09], .10, d)
     return d
 
 
@@ -227,16 +228,47 @@ def draw_steps(c, s, marks, depth, i):
                 last = v
 
 
+# ---- falling snow ------------------------------------------------------------
+
+FLAKES = np.random.default_rng(5).random((5200, 6))
+SKY = 5.0                                             # m, from where it falls
+
+
+def snowfall(c, s, depth, seconds):
+    """Flakes with a place in the scene: they pass behind and in front of things."""
+    u = FLAKES
+    fall = .75 + .5 * u[:, 3]
+    z = (u[:, 2] * SKY - fall * seconds) % SKY
+    turn = 2 * math.pi * u[:, 4] + seconds * (1.2 + 1.5 * u[:, 5])
+    x = -9 + 18 * ((u[:, 0] + .012 * seconds) % 1) + .07 * np.sin(turn)
+    y = -8.5 + 17.5 * u[:, 1] + .07 * np.cos(turn * .8)
+    v = (np.stack([x, y, z], 1) - s.eye) @ s.m[:3, :3]
+    far = -v[:, 2]
+    ok = far > .45
+    px, py = W / 2 + s.f * v[:, 0] / np.where(ok, far, 1), H / 2 - s.f * v[:, 1] / np.where(ok, far, 1)
+    ok &= (px > -40) & (px < W + 40) & (py > -40) & (py < H + 40)
+    k = depth.shape[1] / W
+    for j in np.nonzero(ok)[0]:
+        a, b = min(max(int(px[j] * k), 0), depth.shape[1] - 1), min(max(int(py[j] * k), 0), depth.shape[0] - 1)
+        if depth[b, a] < far[j]:
+            continue
+        r = max(.9, s.f * (.0032 + .003 * u[j, 5]) / far[j])
+        trail = s.f * fall[j] / 60 / far[j]                      # half a frame of falling
+        near = min(1.0, far[j] / 2.2)
+        c.drawLine(px[j], py[j], px[j] + .15 * trail, py[j] + trail,
+                   paint(0xFFF7FAFF, (.80 if far[j] > 2.2 else .22 + .45 * near), stroke=2 * r, blur=0 if far[j] > 2.6 else 1.2 + 5 * (1 - near)))
+
+
 # ---- words and gauges -------------------------------------------------------
 
 WORDS = {
-    "title": ("Footstep-lock stroller", "It locks its own wheels when someone walks up to it."),
-    "scan": ("A LiDAR under the seat watches the ground", "One flat sheet of light at shin height, just above the wheels. No camera, no images."),
-    "pass": ("Someone walks past: the wheels stay free", "It follows their feet, and sees that their path misses the stroller."),
+    "title": ("A Danish winter stroller", "It locks its own wheels when someone walks up to it."),
+    "scan": ("A LiDAR under the seat watches the ground", "One flat sheet of light at shin height, just above the wheels. No camera, and falling snow is filtered out."),
+    "pass": ("Someone walks past: the wheels stay free", "It follows their boots, and sees that their path misses the stroller."),
     "approach": ("Footsteps closing in: it locks", "A foot that stands still while its owner keeps moving is a footstep."),
     "pin": ("A pin slides into each rear wheel", "Slowed down 11 times. If no slot is lined up, it catches within 4 cm of rolling."),
     "held": ("A stranger's hand does not release it", "Without the parent's phone or fob, it takes ten seconds with the buzzer sounding."),
-    "release": ("The parent releases it", "Hand on the grip, phone or fob nearby, and a half-second press of the lock button."),
+    "release": ("The parent releases it", "A hand on the grip, mittens and all, a phone or fob nearby, and a half-second press."),
 }
 
 
@@ -348,20 +380,23 @@ def end_card(c, k, base):
     c.drawImage(base, 0, 0)
     c.drawRect(skia.Rect(0, 0, W, H), paint(0xFF0F1A19, .80 * u))
     a = ease((k - 6) / 14)
-    good, late, free, needless = (RESULTS[x] for x in ("in_time", "approaches", "stayed_free", "others"))
-    text(c, "In simulation", 160, 208, font(40), 0xFF9FE9E2, a, False)
+    w = RESULTS["snow"]
+    good, late, free, others = (w[x] for x in ("in_time", "approaches", "stayed_free", "others"))
+    text(c, "In simulated snowfall", 160, 208, font(40), 0xFF9FE9E2, a, False)
     for j, (big, line1, line2) in enumerate((
             (f"{100 * good / late:.1f}%", "of approaches locked before the person", f"could reach the stroller ({late:,} walk-ups and run-ups)"),
-            (f"{100 * (needless - free) / needless:.1f}%", "of other situations locked it needlessly", f"({needless:,} with people passing, standing about, or nobody there)"))):
+            (f"{100 * (others - free) / others:.1f}%", "of other situations locked it needlessly", f"({others:,} with people passing, standing about, or nobody there)"))):
         b = ease((k - 10 - 9 * j) / 14)
-        y = 390 + j * 210
+        y = 390 + j * 200
         c.drawString(big, 160, y, font(132, True), paint(PAPER if j else AMBER, b))
         c.drawString(line1, 640, y - 52, font(40), paint(PAPER, b))
         c.drawString(line2, 640, y + 2, font(32), paint(PAPER, .75 * b))
     b = ease((k - 34) / 14)
-    c.drawLine(160, 742, W - 160, 742, paint(PAPER, .25 * b, stroke=1.5))
-    c.drawString("This is a design and a simulation. Nothing has been built or tested on real hardware yet,", 160, 818, font(34), paint(PAPER, b))
-    c.drawString("and it is not ready for a child.", 160, 866, font(34), paint(PAPER, b))
+    c.drawLine(160, 712, W - 160, 712, paint(PAPER, .25 * b, stroke=1.5))
+    for j, line in enumerate(("On ice, locked wheels can still slide. Keep hold of it on a slope.",
+                              "This is a design and a simulation. Nothing has been built or tried on real hardware yet,",
+                              "and it is not ready for a child.")):
+        c.drawString(line, 160, 786 + 48 * j + 14 * (j > 0), font(34), paint(AMBER if j == 0 else PAPER, b))
 
 
 # ---- frames -----------------------------------------------------------------
@@ -409,12 +444,14 @@ def frame(i):
     samp = skia.SamplingOptions(skia.CubicResampler.Mitchell())
     c.drawImage(skia.Image.fromarray(np.asarray(picture(i).convert("RGBA")).copy(), colorType=skia.kRGBA_8888_ColorType), 0, 0, samp)
     marks = MARKS[i]
+    depth = s.depth if shot in ("title", "pin") else scene_depth(s, q)
     if shot in ("scan", "pass", "approach"):
         on = ease((k - 14) / 26) if shot == "scan" else 1.0
-        depth = scene_depth(s, q)
         c.drawImageRect(scan_layer(s, q, depth, i / FPS, on), skia.Rect(0, 0, W, H), samp)
         draw_steps(c, s, marks, depth, i)
         draw_echoes(c, s, q, depth, on)
+    if shot != "pin":
+        snowfall(c, s, depth, i / FPS)
     c.restore()
     caption(c, shot, k, q["n"])
     status(c, q, shot)

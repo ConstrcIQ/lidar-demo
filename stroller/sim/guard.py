@@ -9,7 +9,7 @@ import numpy as np
 CORE = pathlib.Path(__file__).resolve().parent.parent / "firmware" / "core"
 STATES = ["DRIVE", "SETTLE", "WATCH", "LOCKING", "LOCKED", "FAULT"]
 REASONS = ["", "footsteps", "collision", "touch", "tamper", "moved", "sensor", "battery", "remote",
-           "button", "restart"]
+           "button", "restart", "idle"]
 
 
 class Point(C.Structure):
@@ -26,10 +26,13 @@ class Config(C.Structure):
         "body_move", "foot_still", "min_step")] + [
         ("steps_walk", C.c_int), ("steps_run", C.c_int)] + [(n, C.c_float) for n in (
             "run_speed", "min_speed", "miss_distance", "arrive_time", "near_distance",
-            "touch_distance", "collide_time", "aim_spread", "lock_max_speed", "runaway_max_speed",
+            "touch_distance", "collide_time", "aim_spread", "snow_on")] + [("blocked_max", C.c_int)] + [
+        (n, C.c_float) for n in (
+            "lock_max_speed", "runaway_max_speed",
             "still_speed", "creep_distance", "catch_distance")] + [
         (n, C.c_uint32) for n in ("grip_on_ms", "grip_off_ms", "settle_ms",
                                   "button_lock_ms", "button_free_ms", "override_ms",
+                                  "start_ms", "alone_ms", "idle_ms",
                                   "scan_timeout_ms", "pin_timeout_ms")]
 
 
@@ -43,7 +46,8 @@ class Wheel(C.Structure):
 
 
 class Outputs(C.Structure):
-    _fields_ = [("state", C.c_int), ("reason", C.c_int), ("lock", C.c_bool), ("buzzer", C.c_bool)]
+    _fields_ = [("state", C.c_int), ("reason", C.c_int)] + [
+        (n, C.c_bool) for n in ("lock", "hold", "buzzer", "seated", "attention")]
 
 
 class Track(C.Structure):
@@ -60,6 +64,7 @@ class Track(C.Structure):
 SHIM = """
 #include "footguard.h"
 unsigned shim_size(void) { return sizeof(fg_t); }
+unsigned shim_config_size(void) { return sizeof(fg_config); }
 unsigned shim_track_size(void) { return sizeof(fg_track); }
 const fg_track *shim_tracks(const fg_t *g) { return g->track; }
 int shim_alarm(const fg_t *g) { return (int)g->alarm; }
@@ -81,6 +86,7 @@ def build():
     lib.fg_outline_distance.restype = C.c_float
     lib.fg_outline_distance.argtypes = [C.POINTER(Config), Vec]
     assert lib.shim_track_size() == C.sizeof(Track), "Track layout is out of date"
+    assert lib.shim_config_size() == C.sizeof(Config), "Config layout is out of date"
     return lib
 
 

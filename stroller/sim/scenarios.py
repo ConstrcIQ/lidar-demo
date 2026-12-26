@@ -173,12 +173,32 @@ SCENARIOS = [walk_up, slow_walk_up, run_up, child_walks_up, long_skirt_walks_up,
 BY_NAME = {f.__name__: f for f in SCENARIOS}
 
 
-def play(name, seed, record=None, own_walls=None, **cfg):
+def winterise(r, actors, posts, walls):
+    """Boots and snow trousers, shorter steps that slip, and heaps of cleared snow."""
+    for a in actors:
+        if isinstance(a, Walker):
+            a.shin_r *= r.uniform(1.1, 1.5)
+            a.width *= r.uniform(1.1, 1.5)
+            a.step *= r.uniform(0.78, 1.0)
+            a.slip = r.uniform(0, 0.03)
+    line = np.array([a.body(t)[:2] for a in actors for t in np.arange(0, 14, 0.15)]).reshape(-1, 2)
+    for _ in range(r.integers(0, 4)):
+        x, y = polar(r.uniform(1.6, 6), r.uniform(0, 2 * math.pi))
+        a, b = r.uniform(0.2, 0.9), r.uniform(0.2, 0.5)
+        if not len(line) or np.min(np.hypot(line[:, 0] - x, line[:, 1] - y)) > max(a, b) + 0.35:
+            posts.append((x, y, a, b, r.uniform(0, math.pi)))
+    slush = [(r.uniform(0, 2 * math.pi), math.radians(r.uniform(1, 5))) for _ in range(r.integers(0, 3))]
+    return dict(snow=r.choice([0.0, 0.004, 0.012, 0.04]), slush=slush, weather=r)
+
+
+def play(name, seed, record=None, own_walls=None, winter=False, **cfg):
     """One situation. Returns what happened, at 50 Hz policy / 10 Hz scans."""
     rng = np.random.default_rng([seed, SCENARIOS.index(BY_NAME[name])])
     actors, must = BY_NAME[name](rng)
     walls, posts = clutter(rng, actors[0] if actors else None)
     kw = {} if own_walls is None else dict(own_walls=own_walls)
+    if winter:
+        kw.update(winterise(np.random.default_rng([seed, 77, SCENARIOS.index(BY_NAME[name])]), actors, posts, walls))
     lidar = Lidar(rng, sigma=rng.uniform(0.008, 0.02), dropout=rng.uniform(0.005, 0.05),
                   ghost=rng.choice([0, 0.001, 0.004]), **kw)
     amp, f = (rng.uniform(0, 0.009), rng.uniform(0.8, 2.5)) if rng.random() < 0.5 else (0, 1)

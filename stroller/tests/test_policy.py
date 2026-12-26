@@ -8,7 +8,7 @@ from gait import Path, Walker
 from guard import REASONS, STATES, Guard
 from lidar import Lidar
 
-EMPTY = (np.linspace(0, 6.27, 500), np.zeros(500))
+EMPTY = Lidar(np.random.default_rng(0)).scan(0, [], [])          # nothing but its own frame legs
 
 
 class Bench:
@@ -17,7 +17,7 @@ class Bench:
     def __init__(self, actors=(), pins_work=True, **cfg):
         self.g, self.t, self.actors = Guard(**cfg), 0, list(actors)
         self.lidar, self.pins_work = Lidar(np.random.default_rng(5)), pins_work
-        self.cmd_t, self.pins, self.log, self.scanning = None, False, [], True
+        self.cmd_t, self.pins, self.log, self.scanning, self.held = None, False, [], True, []
 
     def run(self, seconds, **inputs):
         for _ in range(round(seconds * 50)):
@@ -26,7 +26,10 @@ class Bench:
                 a, r = self.lidar.scan(self.t / 1000, self.actors, [])
                 self.g.scan(a, r, self.t)
             o = self.g.tick(self.t, pins_in=2 * self.pins, pins_out=2 * (not self.pins), **inputs)
-            if not o.lock:
+            self.held.append(o.hold)
+            if o.hold:
+                pass
+            elif not o.lock:
                 self.cmd_t, self.pins = None, False
             else:
                 self.cmd_t = self.cmd_t or self.t
@@ -104,11 +107,25 @@ def test_without_the_key_it_takes_ten_loud_seconds():
     assert b.state == "DRIVE" and not b.log[-1][4]
 
 
+def test_a_stuck_grip_sensor_does_not_leave_it_unlocked():
+    b = Bench().run(1, grip=True, key_near=True).run(13, grip=True, key_near=False)
+    assert not b.ever_locked, "the parent's phone may just have dropped out"
+    b.run(3, grip=True, key_near=False)
+    assert (b.state, b.reason) == ("LOCKED", "tamper")
+    b = Bench().run(55, grip=True, key_near=True)
+    assert not b.ever_locked
+    b.run(10, grip=True, key_near=True)
+    assert (b.state, b.reason) == ("LOCKED", "idle")
+    b = Bench().run(1, grip=True, key_near=True).run(90, grip=True, key_near=False, wheel_speed=1.0)
+    assert not b.ever_locked, "pushing with a flat phone"
+
+
 def test_power_coming_back_leaves_the_pins_where_they_are():
     b = Bench()
     b.cmd_t, b.pins = -1000, True
     b.run(2)
-    assert all(e[3] for e in b.log) and (b.state, b.reason) == ("LOCKED", "restart")
+    assert (b.state, b.reason) == ("LOCKED", "restart")
+    assert all(e[3] or b.held[i] for i, e in enumerate(b.log)), "the motors may not pull the pins out"
     b = Bench().run(5, grip=True, key_near=False, wheel_speed=1.2, wheel_travel=6.0)
     assert not b.ever_locked and b.state == "DRIVE", "restarted while being pushed"
     b = Bench()
@@ -184,9 +201,62 @@ def test_pins_knocked_out_are_driven_back_in():
     assert b.state == "LOCKED"
 
 
+def test_one_bad_pin_sensor_at_power_on_does_not_lock_at_speed():
+    b = Bench()
+    b.cmd_t, b.pins = -1000, True                                 # says "in" while the wheels turn
+    b.run(3, grip=True, wheel_speed=1.3)
+    assert not b.ever_locked
+
+
+@pytest.mark.parametrize("cover", ["dark", "echo"])
+def test_a_covered_window_locks_a_parked_stroller(cover):
+    b = Bench().run(3)
+    assert b.state == "WATCH"
+    a, r = EMPTY
+    blank = np.zeros(500) if cover == "dark" else np.where(np.arange(500) < 40, 0.04, r)
+    b.lidar.scan = lambda *_, **__: (a, blank)
+    b.run(0.8)
+    assert not b.ever_locked, "one flake on the glass is not a cover"
+    b.run(0.6)
+    assert b.ever_locked and b.reason == "sensor"
+
+
 def test_clock_wraps_without_a_glitch():
     b = Bench()
     b.lidar.scan = lambda t, *a, **k: EMPTY
     b.t = 2 ** 32 - 3000 - (2 ** 32 - 3000) % 100          # 3 s before 32 bits run out
     b.run(8)
     assert not b.ever_locked and b.state == "WATCH"
+
+
+def test_the_light_tells_a_seated_pin_from_one_still_on_the_disc():
+    g = Guard()
+
+    def tick(ms, **kw):
+        if ms % 100 == 0:
+            g.scan(*EMPTY, ms)
+        return g.tick(ms, **kw)
+    for ms in range(0, 3000, 20):
+        o = tick(ms, pins_out=2)
+    assert not (o.lock or o.seated or o.attention)
+    for ms in range(3000, 6000, 20):
+        o = tick(ms, pins_out=2 * (ms < 3150), remote_lock=ms < 3100)       # both pins rest on the disc
+    assert o.lock and not o.seated and not o.buzzer
+    o = tick(6000, pins_in=1)
+    assert o.lock and o.seated
+
+
+def test_the_light_warns_while_pushing_without_locking():
+    for trouble in ("low battery", "covered window", "pin sensor"):
+        b = Bench().run(1, grip=True, key_near=True, wheel_speed=1.0)
+        seen = []
+        blank = (EMPTY[0], np.zeros(500))
+        for i in range(150):
+            b.t += 20
+            if b.t % 100 == 0:
+                b.g.scan(*(blank if trouble == "covered window" else EMPTY), b.t)
+            o = b.g.tick(b.t, grip=True, key_near=True, wheel_speed=1.0, battery_low=trouble == "low battery",
+                         pins_out=1 if trouble == "pin sensor" else 2)
+            seen.append(o.attention)
+            assert not o.lock
+        assert seen[-1], trouble

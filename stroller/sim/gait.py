@@ -61,7 +61,8 @@ class Path:
 
 class Walker:
     def __init__(self, path, height=1.72, shin_r=0.055, step_width=0.10,
-                 phase=0.0, step_scale=1.0, skirt=None, asym=0.0):
+                 phase=0.0, step_scale=1.0, skirt=None, asym=0.0, slip=0.0):
+        self.slip = slip                        # how far a planted foot slides on ice
         self.path, self.h, self.shin_r = path, height, shin_r
         self.width, self.phase, self.skirt, self.asym = step_width, phase, skirt, asym
         v = path.speed
@@ -90,10 +91,10 @@ class Walker:
         plant = 2 * m * L + off - self.phase * self.step
         if u < D:
             rise = max(0.0, (u / D - 0.65) / 0.35)
-            return plant, self.ankle_z + 0.055 * rise ** 2 * self.h / 1.72, True
+            return plant - self.slip * u / D, self.ankle_z + 0.055 * rise ** 2 * self.h / 1.72, True
         w = (u - D) / (1 - D)
         z = self.ankle_z + self.h / 1.72 * (0.055 * (1 - w) ** 2 + 0.09 * math.sin(math.pi * w) ** 1.5)
-        return plant + 2 * L * smooth(w), z, False
+        return plant - self.slip * (1 - w) + 2 * L * smooth(w), z, False
 
     def leg(self, t, side):
         """World-space hip, knee, ankle, and heading of one leg."""

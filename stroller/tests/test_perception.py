@@ -20,3 +20,15 @@ def test_stays_free(name):
 
 def test_a_ball_is_never_mistaken_for_footsteps():
     assert all(play("ball_rolls_up", s)["reason"] != "footsteps" for s in range(500, 520))
+
+
+@pytest.mark.parametrize("name", ["walk_up", "run_up", "child_walks_up"])
+def test_locks_through_falling_snow(name):
+    r = [play(name, s, winter=True) for s in range(500, 516)]
+    assert sum(x["in_time"] for x in r) >= 15, [x for x in r if not x["in_time"]]
+
+
+@pytest.mark.parametrize("name", ["walks_past", "crowd_walks_past", "nobody_there"])
+def test_snowflakes_are_nobody(name):
+    r = [play(name, s, winter=True) for s in range(500, 516)]
+    assert sum(not x["locked"] for x in r) >= 15, [x for x in r if x["locked"]]

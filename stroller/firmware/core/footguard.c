@@ -44,9 +44,11 @@ void fg_default_config(fg_config *c)
     c->touch_distance = 0.35f;
     c->collide_time = 0.9f;
     c->aim_spread = 0.7f;
+    c->snow_on = 1.0f;
+    c->blocked_max = 30;
 
     c->lock_max_speed = 0.40f;
-    c->runaway_max_speed = 0.50f;
+    c->runaway_max_speed = 1.0f;
     c->still_speed = 0.03f;
     c->creep_distance = 0.06f;
     c->catch_distance = 0.20f;
@@ -54,7 +56,10 @@ void fg_default_config(fg_config *c)
     c->button_lock_ms = 60;
     c->button_free_ms = 500;
     c->override_ms = 10000;
-    c->grip_off_ms = 500;
+    c->start_ms = 500;
+    c->alone_ms = 15000;
+    c->idle_ms = 60000;
+    c->grip_off_ms = 300;
     c->settle_ms = 500;
     c->scan_timeout_ms = 350;
     c->pin_timeout_ms = 700;
@@ -154,12 +159,56 @@ static void close_run(const fg_t *g, const run *u, cluster *out, int *count)
     c->owner = -1;
 }
 
+/* ---- weather ------------------------------------------------------------ */
+
+static bool alike(fg_point a, fg_point b)
+{
+    return a.range > 0.03f && b.range > 0.03f && fabsf(a.range - b.range) < 0.06f + 0.025f * a.range;
+}
+
+/* A snowflake fills one beam, seldom two. A leg fills several. */
+static bool lone_echo(const fg_point *pts, int n, int i)
+{
+    return !alike(pts[i], pts[(i + 1) % n]) && !alike(pts[i], pts[(i + n - 1) % n]);
+}
+
+static bool snowing(const fg_t *g) { return g->snow > g->cfg.snow_on; }
+
+/* Snow close by can fill two beams. Further out a leg is hardly wider than two
+ * beams itself, and flakes there are too faint to echo. */
+static bool substantial(const fg_t *g, const cluster *c)
+{
+    return !snowing(g) || c->n >= (dist2(c->c, (fg_vec){ 0.0f, 0.0f }) > sq(2.5f) ? 2 : 3);
+}
+
+/* The LiDAR always sees the stroller's own four frame legs. If they are gone,
+ * or much of the window echoes at once, it is covered and must not be trusted. */
+static void check_window(fg_t *g, const fg_point *pts, int n)
+{
+    int blocked = 0;
+    unsigned legs = 0;
+    for (int i = 0; i < n; i++) {
+        float r = pts[i].range;
+        if (!(r > 0.0f)) continue;
+        if (r < 0.10f) { blocked++; continue; }
+        fg_vec p = { r * cosf(pts[i].angle), r * sinf(pts[i].angle) };
+        if (fg_outline_distance(&g->cfg, p) < 0.03f) legs |= 1u << ((p.x > 0.0f ? 1u : 0u) + (p.y > 0.0f ? 2u : 0u));
+    }
+    int seen = (int)((legs & 1u) + ((legs >> 1) & 1u) + ((legs >> 2) & 1u) + ((legs >> 3) & 1u));
+    if (seen >= 3 && blocked <= g->cfg.blocked_max) g->blind_scans = 0;
+    else if (g->blind_scans < 10) g->blind_scans++;
+}
+
+static bool blind(const fg_t *g) { return g->blind_scans >= 10; }
+
 static int find_clusters(fg_t *g, const fg_point *pts, int n, cluster *out)
 {
     const fg_config *cfg = &g->cfg;
     int count = 0;
     run u = { .n = 0 };
     bool first_scan = g->scans == 0;
+    int flakes = 0;
+    bool snow = snowing(g);
 
     for (int i = 0; i < n; i++) {
         float r = pts[i].range;
@@ -170,6 +219,10 @@ static int find_clusters(fg_t *g, const fg_point *pts, int n, cluster *out)
         bool known = bg_known(g, bin, r);
         if (known || !near_person(g, p)) bg_learn(g, bin, r, first_scan);
         if (known) continue;
+        if (lone_echo(pts, n, i) && r < 3.5f) {
+            flakes++;
+            if (snow) continue;
+        }
 
         if (u.n > 0) {
             float da = fabsf(pts[i].angle - u.a1);
@@ -192,6 +245,8 @@ static int find_clusters(fg_t *g, const fg_point *pts, int n, cluster *out)
         u.n++;
     }
     close_run(g, &u, out, &count);
+    float share = 1.0f / (float)(g->scans + 1u);        /* quick at first      */
+    g->snow += (share > 0.1f ? share : 0.1f) * ((float)flakes - g->snow);
     return count;
 }
 
@@ -378,8 +433,10 @@ static fg_reason update_tracks(fg_t *g, cluster *c, int n, float dt, uint32_t no
         float widths[FG_MAX_LEGS];
         fg_vec sum = { 0.0f, 0.0f };
         int m = 0;
+        bool solid = false;             /* more than flakes could be          */
         for (int i = 0; i < n && m < FG_MAX_LEGS; i++) {
             if (c[i].owner != k) continue;
+            solid = solid || substantial(g, &c[i]);
             widths[m] = c[i].width;
             t->legs[0][m++] = c[i].c;
             sum.x += c[i].c.x;
@@ -391,7 +448,8 @@ static fg_reason update_tracks(fg_t *g, cluster *c, int n, float dt, uint32_t no
             track_correct(t, z, m >= 2 ? sq(0.10f) : sq(0.20f));
             t->hits++;
             t->misses = 0;
-            t->presence += 0.2f * (1.0f - t->presence);
+            if (solid) t->presence += 0.2f * (1.0f - t->presence);
+            else t->presence *= 0.9f;
             find_footsteps(g, t, widths, dt, now);
         } else {
             t->presence *= 0.8f;
@@ -413,6 +471,7 @@ static fg_reason update_tracks(fg_t *g, cluster *c, int n, float dt, uint32_t no
         if (c[i].owner >= 0 || c[i].width > BODY_MAX) continue;
         fg_vec z = c[i].c;
         int m = 1;
+        bool solid = substantial(g, &c[i]);
         for (int j = i + 1; j < n; j++) {               /* its other leg      */
             if (c[j].owner >= 0 || c[j].width > LEG_MAX) continue;
             /* A lone beam is usually dust. Two of them half a metre apart are
@@ -422,10 +481,11 @@ static fg_reason update_tracks(fg_t *g, cluster *c, int n, float dt, uint32_t no
             z.x = 0.5f * (z.x + c[j].c.x);
             z.y = 0.5f * (z.y + c[j].c.y);
             c[j].owner = 127;
+            solid = solid || substantial(g, &c[j]);
             m = 2;
             break;
         }
-        if (m == 1 && c[i].n < 2) continue;
+        if (snowing(g) ? !solid : m == 1 && c[i].n < 2) continue;
         for (int k = 0; k < FG_MAX_TRACKS; k++) {
             fg_track *t = &g->track[k];
             if (t->live) continue;
@@ -451,7 +511,7 @@ static bool touching(fg_t *g, const cluster *c, int n)
 {
     float nearest = 99.0f;
     for (int i = 0; i < n; i++) {
-        if (c[i].n < 2) continue;
+        if (c[i].n < (snowing(g) ? 4 : 2)) continue;
         float d = fg_outline_distance(&g->cfg, c[i].c);
         if (d < nearest) nearest = d;
     }
@@ -486,6 +546,7 @@ void fg_scan(fg_t *g, const fg_point *pts, int n, uint32_t now)
     if (g->scans == 0 || dt > 0.5f) dt = 0.1f;
     if (dt < 0.02f) return;
     g->scan_ms = now;
+    check_window(g, pts, n);
 
     if (g->out.state == FG_DRIVE) return;     /* rolling: no fixed background,
                                                  and the feet are the parent's*/
@@ -527,17 +588,12 @@ fg_outputs fg_tick(fg_t *g, const fg_inputs *in, uint32_t now)
     const fg_config *cfg = &g->cfg;
     if (!g->ticked) {
         g->ticked = true;
-        g->state_ms = g->grip_ms = g->still_ms = g->button_ms = g->boot_ms = now;
+        g->state_ms = g->grip_ms = g->still_ms = g->button_ms = g->boot_ms = g->key_ms = now;
         g->scan_ms = now;
         g->grip_raw = in->grip;
         g->button_raw = g->button_used = in->button;
         g->from = g->travel = in->wheel_travel;
         g->slowest = in->wheel_speed;
-        if (in->pins_out < 2) {          /* power came back while locked: stay */
-            g->out.lock = true;
-            g->out.reason = FG_RESTART;
-            enter(g, FG_LOCKING, now);
-        }
     }
     g->tick_ms = now;
     if (in->grip != g->grip_raw) {
@@ -549,31 +605,49 @@ fg_outputs fg_tick(fg_t *g, const fg_inputs *in, uint32_t now)
             g->slowest = in->wheel_speed;
         }
     }
-    if (in->wheel_speed > cfg->still_speed || in->wheel_travel > g->travel) g->still_ms = now;
-    g->travel = in->wheel_travel;
-    uint32_t held = now - g->grip_ms;
-    bool still = now - g->still_ms >= cfg->settle_ms;
-    bool gripped = in->grip && held >= cfg->grip_on_ms;
-
     if (in->button != g->button_raw) { g->button_raw = in->button; g->button_ms = now; }
     if (!in->button) g->button_used = false;
+    if (in->key_near) g->key_ms = now;
+    if (in->wheel_speed > cfg->still_speed || in->wheel_travel > g->travel) g->still_ms = now;
+    g->travel = in->wheel_travel;
+
+    /* The first half second only looks. Then it knows whether a hand is there,
+     * whether it rolls, and whether the pins were in when the power went. Pins
+     * that say so while the wheels turn fast are a broken sensor, not a lock. */
+    if (!g->booted) {
+        if (now - g->boot_ms >= cfg->start_ms) {
+            g->booted = true;
+            if (in->pins_out < 2 && in->wheel_speed <= cfg->lock_max_speed)
+                start_lock(g, FG_RESTART, in->wheel_travel, now);
+            else if (in->grip)            /* the key needs seconds to report in,
+                                             so a hand that is there counts   */
+                enter(g, FG_DRIVE, now);
+        }
+        fg_outputs quiet = g->out;
+        quiet.hold = !g->booted;
+        return quiet;
+    }
+
+    uint32_t held = now - g->grip_ms, stood = now - g->still_ms;
     uint32_t pressed = in->button && !g->button_used ? now - g->button_ms : 0u;
+    bool still = stood >= cfg->settle_ms;
+    bool gripped = in->grip && held >= cfg->grip_on_ms;
     bool park = pressed > 0u && pressed >= cfg->button_lock_ms;
 
-    /* Unlocked, a paired hand is enough to drive. After a restart the key
-     * needs seconds to report in, so a hand that is there already counts.
-     * Locked, it takes a hand and a long press: a touch on the grip while the
-     * parent happens to sit next to it must not set the stroller rolling. */
-    bool locked = g->out.lock, booting = now - g->boot_ms < cfg->grip_off_ms;
+    /* Unlocked, a paired hand is enough to drive. Locked, it takes a hand and
+     * a long press: a touch on the grip while the parent happens to sit next
+     * to it must not set the stroller rolling. */
+    bool locked = g->out.lock;
     bool forcing = locked && gripped && !in->key_near && pressed >= 1000u;
     bool set_free = locked ? gripped && pressed >= (in->key_near ? cfg->button_free_ms : cfg->override_ms)
-                           : gripped && (in->key_near || booting);
+                           : gripped && in->key_near;
     if (g->out.state != FG_DRIVE && set_free) {
         g->button_used = g->button_used || locked;
         g->out.lock = false;
         g->out.reason = FG_NONE;
         g->out.buzzer = false;
         g->pending = FG_NONE;
+        g->still_ms = now;
         enter(g, FG_DRIVE, now);
         return g->out;
     }
@@ -588,11 +662,16 @@ fg_outputs fg_tick(fg_t *g, const fg_inputs *in, uint32_t now)
         }
         g->out.buzzer = park && in->wheel_speed > cfg->lock_max_speed;
         if (park && !g->out.buzzer) start_lock(g, FG_BUTTON, in->wheel_travel, now);
+        /* A wet or broken grip sensor feels a hand for ever, so do not stand
+         * unlocked for long on its word alone. */
+        else if (stood >= cfg->idle_ms)
+            start_lock(g, FG_IDLE, in->wheel_travel, now);
+        else if (stood >= cfg->alone_ms && now - g->key_ms >= cfg->alone_ms)
+            start_lock(g, FG_TAMPER, in->wheel_travel, now);
         break;
 
     case FG_SETTLE:
     case FG_WATCH: {
-        if (booting) break;               /* nobody knows yet who holds it    */
         fg_reason why = FG_NONE;
         if (park) why = FG_BUTTON;
         else if (in->remote_lock) why = FG_REMOTE;
@@ -600,7 +679,7 @@ fg_outputs fg_tick(fg_t *g, const fg_inputs *in, uint32_t now)
         else if (gripped && !in->key_near) why = FG_TAMPER;
         else if (g->out.state == FG_WATCH && in->wheel_travel > g->from) why = FG_MOVED;
         else if (in->wheel_travel - g->from > cfg->creep_distance) why = FG_MOVED;
-        else if (now - g->scan_ms > cfg->scan_timeout_ms) why = FG_SENSOR;
+        else if (now - g->scan_ms > cfg->scan_timeout_ms || blind(g)) why = FG_SENSOR;
         else if (in->battery_low) why = FG_BATTERY;
 
         /* Too fast for the pins: warn, remember, and lock once slow enough.
@@ -656,5 +735,8 @@ fg_outputs fg_tick(fg_t *g, const fg_inputs *in, uint32_t now)
     }
     fg_outputs out = g->out;
     out.buzzer = out.buzzer || forcing;
+    out.seated = out.lock && in->pins_in > 0;
+    out.attention = blind(g) || now - g->scan_ms > cfg->scan_timeout_ms || in->battery_low ||
+                    (!out.lock && now - g->state_ms >= cfg->pin_timeout_ms && in->pins_out < 2);
     return out;
 }

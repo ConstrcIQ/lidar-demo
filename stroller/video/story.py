@@ -23,28 +23,31 @@ HANDLE = (0.59, 1.009)          # y and z of the push bar
 PIN_TIME = 0.15
 
 # What stands around the stroller: seen by the LiDAR and built by the renderer.
-BENCH = (-2.35, 0.2)            # its long side runs along y
+BENCH = (-3.35, 0.9)            # its long side runs along y
 LAMP = (4.7, -3.9)
-TREES = [(-3.6, -3.4), (3.9, 3.6), (-4.4, 3.3)]
-WALL = (-9.0, -5.2, 9.0, -5.2)
+TREES = [(-3.6, -3.4), (-4.4, 3.3)]
+SPRUCE = (3.9, 3.6)             # the Christmas tree, in a tub
+SQUARE = (-10.5, -9.0, 11.0, 9.5)   # the house fronts round it: x, y, x, y
+SNOW = 0.012                    # flakes a beam meets per metre: steady snow
 
 
 def scenery():
-    walls = [WALL]
+    x0, y0, x1, y1 = SQUARE
+    walls = [(x0, y0, x1, y0), (x1, y0, x1, y1), (x1, y1, x0, y1), (x0, y1, x0, y0)]
     for s in (-0.65, 0.65):
         walls += box_walls(BENCH[0], BENCH[1] + s, 0.20, 0.03)
-    posts = [(*LAMP, 0.05, 0.05, 0.0)] + [(x, y, 0.13, 0.13, 0.0) for x, y in TREES]
+    posts = [(*LAMP, 0.05, 0.05, 0.0)] + [(x, y, 0.13, 0.13, 0.0) for x, y in TREES] + [(*SPRUCE, 0.34, 0.34, 0.0)]
     return walls, posts
 
 
 # ---- cast -------------------------------------------------------------------
 
-passer = Walker(Path([(-6.5, 2.75), (6.5, 2.35)], 1.35, delay=6.0), height=1.70, phase=0.2)
+passer = Walker(Path([(-6.5, 2.75), (6.5, 2.35)], 1.35, delay=6.0), height=1.70, shin_r=0.075, phase=0.2)
 stranger = Walker(Path([(2.3, 7.4), (0.05, 1.12), (2.6, 3.4), (5.5, 6.5)], 1.25,
-                       pauses={1: 5.0}, delay=16.0), height=1.80, shin_r=0.06, phase=0.6)
+                       pauses={1: 5.0}, delay=16.0), height=1.80, shin_r=0.078, phase=0.6)
 PARENT_STOP = 2
 parent = Walker(Path([(-2.6, 6.2), (0.0, 2.5), (0.0, 1.08), (0.0, -9.0)], 1.15,
-                     pauses={PARENT_STOP: 1.6}, delay=33.0), height=1.70, shin_r=0.055, phase=0.1)
+                     pauses={PARENT_STOP: 1.6}, delay=33.0), height=1.70, shin_r=0.072, phase=0.1)
 CAST = {"passer": passer, "stranger": stranger, "parent": parent}
 
 
@@ -180,7 +183,7 @@ def pose(name, w, t):
 
 def run_event(end=43.0):
     rng = np.random.default_rng(11)
-    lidar, g = Lidar(rng), Guard()
+    lidar, g = Lidar(rng, snow=SNOW, weather=np.random.default_rng(12)), Guard()
     walls, posts = scenery()
     rows, cmd, scan, since = [], None, [], None
     clear = [w for w in CAST.values()]
@@ -196,7 +199,7 @@ def run_event(end=43.0):
                 scan = [[round(float(q * math.cos(b)), 3), round(float(q * math.sin(b)), 3)]
                         for b, q in zip(a[ok], r[ok])]
             else:
-                g.scan(np.zeros(1), np.zeros(1), ms)
+                g.scan(*lidar.scan(t, [], []), ms)
         v = (rolled(t + 0.02) - rolled(t - 0.02)) / 0.04
         s_grip, p_grip = grip_amount("stranger", t) > 0.97, grip_amount("parent", t) > 0.97
         pins = cmd is not None and t - cmd >= PIN_TIME
@@ -256,7 +259,7 @@ def main():
             frames.append(dict(shot=name, k=k, n=round(secs * FPS), t=t, people=people, pin=pin,
                                rolled=rolled(t), **{q: r[q] for q in ("state", "reason", "scan", "tracks", "nearest")}))
     json.dump(dict(fps=FPS, frames=frames, lock_t=LOCK_T, free_t=FREE_T,
-                   scenery=dict(bench=BENCH, lamp=LAMP, trees=TREES, wall=WALL)), open(sys.argv[1], "w"))
+                   scenery=dict(bench=BENCH, lamp=LAMP, trees=TREES, spruce=SPRUCE, square=SQUARE)), open(sys.argv[1], "w"))
     print(f"{len(frames)} frames, {len(frames)/FPS:.1f} s; stranger stops {S_IN:.2f}, lock at {LOCK_T:.2f} "
           f"({row_at(LOCK_T)['reason']}), parent stops {P_IN:.2f}, free at {FREE_T:.2f}, rolls {P_OUT:.2f}")
     last = None

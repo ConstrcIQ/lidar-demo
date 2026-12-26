@@ -31,6 +31,7 @@ def main():
     ap.add_argument("--seed0", type=int, default=0)
     ap.add_argument("--jobs", type=int, default=3)
     ap.add_argument("--only", nargs="*")
+    ap.add_argument("--winter", action="store_true", help="snow, slush, boots and slippery steps")
     ap.add_argument("--json")
     ap.add_argument("--fails", action="store_true")
     ap.add_argument("--set", nargs="*", default=[])
@@ -38,6 +39,8 @@ def main():
     for kv in o.set:
         k, v = kv.split("=")
         CFG[k] = int(v) if v.isdigit() else float(v)
+    if o.winter:
+        CFG["winter"] = True
     guard.lib()
     names = [f.__name__ for f in SCENARIOS if not o.only or f.__name__ in o.only]
     with Pool(o.jobs) as p:

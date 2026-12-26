@@ -131,102 +131,327 @@ def frame_between(a, b, side):
     return Matrix.Translation(a) @ Matrix((x, y, z)).transposed().to_4x4()
 
 
-# ---- place ------------------------------------------------------------------
+# ---- place: a small Danish town square, late on a winter afternoon ----------
+
+class Pile:
+    """Many small solids gathered into one mesh per material."""
+
+    def __init__(self):
+        self.by = {}
+
+    def add(self, mat, verts, faces):
+        v, f = self.by.setdefault(mat.name, ([], []))
+        n = len(v)
+        v += [tuple(p) for p in verts]
+        f += [tuple(i + n for i in q) for q in faces]
+
+    def tube(self, mat, a, b, ra, rb, seg=7):
+        m = frame_between(a, b, (1, 0, 0) if abs((Vector(b) - Vector(a)).normalized().x) < .9 else (0, 1, 0))
+        L = (Vector(b) - Vector(a)).length
+        ring = [(math.cos(2 * math.pi * i / seg), math.sin(2 * math.pi * i / seg)) for i in range(seg)]
+        self.add(mat, [m @ Vector((c * r, s * r, z)) for r, z in ((ra, 0), (rb, -L)) for c, s in ring],
+                 [(i, (i + 1) % seg, seg + (i + 1) % seg, seg + i) for i in range(seg)] +
+                 [tuple(range(seg)), tuple(range(2 * seg - 1, seg - 1, -1))])
+
+    def bead(self, mat, p, r):
+        x, y, z = p
+        self.add(mat, [(x + r, y, z), (x - r, y, z), (x, y + r, z), (x, y - r, z), (x, y, z + r), (x, y, z - r)],
+                 [(0, 2, 4), (2, 1, 4), (1, 3, 4), (3, 0, 4), (2, 0, 5), (1, 2, 5), (3, 1, 5), (0, 3, 5)])
+
+    def build(self, name, smooth=False, shadow=True):
+        out = []
+        for m, (v, f) in self.by.items():
+            ob = mesh(name, v, f, bpy.data.materials[m], smooth)
+            ob.visible_shadow = shadow
+            out.append(ob)
+        return out
+
+
+def noisy(m, dark, light, scale, bump=0.0, depth=0.01, lo=.35, hi=.65):
+    n, l = m.node_tree.nodes, m.node_tree.links
+    tc, no, cr = (n.new(k) for k in ("ShaderNodeTexCoord", "ShaderNodeTexNoise", "ShaderNodeValToRGB"))
+    no.inputs["Scale"].default_value, no.inputs["Detail"].default_value = scale, 7.0
+    e = cr.color_ramp.elements
+    e[0].color, e[1].color, e[0].position, e[1].position = (*lin(dark), 1), (*lin(light), 1), lo, hi
+    l.new(tc.outputs["Object"], no.inputs["Vector"])
+    l.new(no.outputs["Fac"], cr.inputs["Fac"])
+    l.new(cr.outputs["Color"], n["Principled BSDF"].inputs["Base Color"])
+    if bump:
+        bu = n.new("ShaderNodeBump")
+        bu.inputs["Strength"].default_value, bu.inputs["Distance"].default_value = bump, depth
+        l.new(no.outputs["Fac"], bu.inputs["Height"])
+        l.new(bu.outputs[0], n["Principled BSDF"].inputs["Normal"])
+    return m
+
+
+def glowing(name, color, power):
+    m = material(name, color, .5, emit=power)
+    m.cycles.emission_sampling = "NONE"               # seen, but no light source: less noise
+    return m
+
+
+def cobbles():
+    """Granite setts with trodden snow between and over them."""
+    g = material("ground", "#8c8a88", .9)
+    n, l = g.node_tree.nodes, g.node_tree.links
+    tc, br, big, fine, mask, add, mix, bu = (n.new("ShaderNode" + k) for k in (
+        "TexCoord", "TexBrick", "TexNoise", "TexNoise", "ValToRGB", "MixRGB", "MixRGB", "Bump"))
+    for k, v in (("Color1", "#77787b"), ("Color2", "#5f6165"), ("Mortar", "#dfe5ee")):
+        br.inputs[k].default_value = (*lin(v), 1)
+    for k, v in (("Scale", 1.0), ("Mortar Size", .014), ("Mortar Smooth", .6), ("Brick Width", .17), ("Row Height", .115)):
+        br.inputs[k].default_value = v
+    big.inputs["Scale"].default_value, big.inputs["Detail"].default_value = .55, 9.0
+    big.inputs["Roughness"].default_value = .68
+    fine.inputs["Scale"].default_value, fine.inputs["Detail"].default_value = 13.0, 8.0
+    add.blend_type, add.inputs[0].default_value = "ADD", 1.0
+    mask.color_ramp.elements[0].position, mask.color_ramp.elements[1].position = .40, .53
+    mix.inputs[2].default_value = (*lin("#e9eef6"), 1)
+    for t in (br, big, fine):
+        l.new(tc.outputs["Object"], t.inputs["Vector"])
+    l.new(big.outputs["Fac"], mask.inputs["Fac"])
+    l.new(mask.outputs["Color"], mix.inputs[0])
+    l.new(br.outputs["Color"], mix.inputs[1])
+    l.new(mix.outputs[0], n["Principled BSDF"].inputs["Base Color"])
+    half = n.new("ShaderNodeMath")
+    half.operation, half.inputs[1].default_value = "MULTIPLY", .55
+    l.new(fine.outputs["Fac"], half.inputs[0])
+    l.new(half.outputs[0], add.inputs[1])
+    l.new(mask.outputs["Color"], add.inputs[2])
+    bu.inputs["Strength"].default_value, bu.inputs["Distance"].default_value = .55, .018
+    l.new(add.outputs[0], bu.inputs["Height"])
+    l.new(bu.outputs[0], n["Principled BSDF"].inputs["Normal"])
+    mesh("ground", [(-60, -60, 0), (60, -60, 0), (60, 60, 0), (-60, 60, 0)], [(0, 1, 2, 3)], g, False)
+
+
+def houses(snow, iron):
+    """Four rows of town houses, their fronts where the LiDAR sees the walls."""
+    white = material("joinery", "#ece7dc", .6)
+    plinth = material("plinth", "#4c4a4a", .85)
+    lit = [glowing(f"lit{i}", c, p) for i, (c, p) in enumerate((("#ffb45e", 2.6), ("#ffc987", 1.9), ("#ff9d45", 1.5)))]
+    unlit = material("unlit", "#27343f", .15)
+    walls = {c: noisy(material("wall" + c, c, .9), c, t, 3.0, .15) for c, t in (
+        ("#c98a2b", "#d79a3c"), ("#a0452f", "#ad5139"), ("#d9cdb4", "#e4dac5"), ("#7f949d", "#8ca1a9"), ("#d9b25a", "#e2be6c"))}
+    doors = [material("door" + c, c, .4) for c in ("#234a3c", "#1f3550", "#6b2420")]
+    pine, bow = material("wreath", "#24402a", .9), material("bow", "#b3211f", .6)
+    P = Pile()
+    x0, y0, x1, y1 = STORY["scenery"]["square"]
+    colors = list(walls)
+    turn = 0
+    for ox, oy, ux, uy, L in ((x0 - 3, y1, 1, 0, x1 - x0 + 6), (x1, y1 + 3, 0, -1, y1 - y0 + 6),
+                              (x1 + 3, y0, -1, 0, x1 - x0 + 6), (x0, y0 - 3, 0, 1, y1 - y0 + 6)):
+        out = (uy, -ux)                                       # towards the square
+
+        def put(mat, u0, v0, z0, u1, v1, z1):
+            v = [(ox + ux * u + out[0] * w, oy + uy * u + out[1] * w, z) for u in (u0, u1) for w in (v0, v1) for z in (z0, z1)]
+            P.add(mat, v, [(0, 1, 3, 2), (4, 6, 7, 5), (0, 4, 5, 1), (2, 3, 7, 6), (0, 2, 6, 4), (1, 5, 7, 3)])
+
+        def at(u, w, z):
+            return ox + ux * u + out[0] * w, oy + uy * u + out[1] * w, z
+
+        def window(u, z, w, h, on, panes=(2, 3)):
+            put(white, u - w / 2 - .07, 0, z - .07, u + w / 2 + .07, .05, z + h + .07)
+            put(random.choice(lit) if on else unlit, u - w / 2, .02, z, u + w / 2, .056, z + h)
+            for i in range(1, panes[0]):
+                q = u - w / 2 + w * i / panes[0]
+                put(white, q - .02, .03, z, q + .02, .075, z + h)
+            for i in range(1, panes[1]):
+                q = z + h * i / panes[1]
+                put(white, u - w / 2, .03, q - .014, u + w / 2, .070, q + .014)
+            put(white, u - w / 2 - .10, 0, z - .13, u + w / 2 + .10, .13, z - .07)
+            put(snow, u - w / 2 - .09, 0, z - .07, u + w / 2 + .09, .125, z - .07 + random.uniform(.03, .06))
+
+        u = 0.0
+        while u < L - .5:
+            w = min(random.uniform(4.4, 6.2), L - u)
+            w = L - u if L - u - w < 3 else w
+            wall, turn = walls[colors[turn % len(colors)]], turn + 1
+            eave = random.uniform(5.7, 6.5)
+            put(wall, u, -6, 0, u + w, 0, eave)
+            put(plinth, u, 0, 0, u + w, .035, .42)
+            put(white, u, 0, eave - .16, u + w, .16, eave)
+            a, b, c, d = at(u, .34, eave - .02), at(u + w, .34, eave - .02), at(u + w, -2.6, eave + 3.2), at(u, -2.6, eave + 3.2)
+            P.add(snow, [a, b, c, d], [(0, 1, 2, 3)])
+            put(snow, u, 0, eave, u + w, .36, eave + .10)
+            for q in (u + .05, ):                              # drainpipe between two houses
+                P.tube(iron, at(q, .09, .1), at(q, .09, eave - .1), .045, .045)
+            n = max(2, int(w / 1.55))
+            slot = w / n
+            cafe = ox < 0 and uy == 0 and 4 < u + w / 2 < 11 or uy == -1 and 6 < u + w / 2 < 11
+            door = random.randrange(n)
+            for i in range(n):
+                q = u + slot * (i + .5)
+                window(q, 3.55, .92, 1.45, random.random() < .7)
+                if i == door:
+                    m = random.choice(doors)
+                    put(white, q - .56, 0, 0, q + .56, .06, 2.52)
+                    put(m, q - .46, .02, .10, q + .46, .085, 2.08)
+                    put(lit[1], q - .44, .02, 2.14, q + .44, .075, 2.42)
+                    for s in (-1, 1):
+                        put(wall, q + s * .22 - .15, .08, .35, q + s * .22 + .15, .10, .95)
+                    put(plinth, q - .75, 0, 0, q + .75, .42, .10)
+                    put(snow, q - .73, .10, .10, q + .73, .40, .13)
+                    last = None
+                    for j in range(17):
+                        t = 2 * math.pi * j / 16
+                        p = at(q + .19 * math.cos(t), .13, 1.62 + .19 * math.sin(t))
+                        if last:
+                            P.tube(pine, last, p, .05, .05)
+                        last = p
+                    P.bead(bow, at(q, .19, 1.44), .055)
+                elif cafe:
+                    window(q, .62, 1.22, 1.70, True, (3, 1))
+                else:
+                    window(q, 1.0, .95, 1.42, random.random() < .75)
+            if cafe:
+                for j in range(int(w / .30)):                  # striped awning
+                    e = u + .1 + j * .30
+                    a, b, c, d = at(e, .05, 2.95), at(e + .30, .05, 2.95), at(e + .30, .95, 2.60), at(e, .95, 2.60)
+                    P.add((white, walls["#a0452f"])[j % 2], [a, b, c, d, at(e + .30, .95, 2.42), at(e, .95, 2.42)],
+                          [(0, 1, 2, 3), (3, 2, 4, 5)])
+                cu = bpy.data.curves.new("sign", "FONT")
+                cu.body, cu.size, cu.extrude, cu.align_x = "KAFFE", .42, .015, "CENTER"
+                ob = bpy.data.objects.new("sign", cu)
+                cu.materials.append(white)
+                COL.objects.link(ob)
+                e = Vector((ux, uy, 0))
+                ob.matrix_world = Matrix.Translation(at(u + w / 2, .06, 3.03)) @ Matrix((e, (0, 0, 1), (*out, 0))).transposed().to_4x4()
+                ob.visible_shadow = False
+            u += w
+        # snow swept up against the walls
+        v, f, n = [], [], int(L / .12)
+        for i in range(n + 1):
+            q = L * i / n
+            k = 1 + .45 * math.sin(q * 1.7 + ox) * math.sin(q * .63) + random.uniform(-.10, .10)
+            for j in range(6):
+                t = j / 5 * math.pi / 2
+                v.append(at(q, .62 * k * math.sin(t), .24 * k * math.cos(t)))
+        for i in range(n):
+            for j in range(5):
+                f.append((i * 6 + j, i * 6 + j + 1, (i + 1) * 6 + j + 1, (i + 1) * 6 + j))
+        P_s = mesh("drift", v, f, snow)
+        P_s.visible_shadow = False
+    P.build("house", shadow=False)                             # low sun would never reach the square
+
+
+def bare_tree(P, bark, snow, x, y):
+    def grow(a, way, L, r, level):
+        a = Vector(a)
+        b = a + way * L
+        P.tube(bark, a, b, r, r * .72)
+        if level and abs(way.z) < .93:
+            up = Vector((0, 0, r * .75))
+            P.tube(snow, a + up, b + up, r * .62, r * .45, 5)
+        if level == 5:
+            return
+        for _ in range(3 if level < 3 else 2):
+            t = Vector((random.gauss(0, 1), random.gauss(0, 1), random.uniform(.0, .9))).normalized()
+            grow(a + way * L * random.uniform(.72, 1), (way * .95 + t * .75).normalized(), L * random.uniform(.58, .78), r * .62, level + 1)
+    grow((x, y, 0), Vector((0, 0, 1)), 1.9, .115, 0)
+
+
+def spruce(P, x, y, needles, snow, wood, iron, bulbs, star):
+    loft("tub", [(0, .29, .29, 0), (.02, .31, .31, 0), (.42, .34, .34, 0), (.42, .30, .30, 0), (.36, .30, .30, 0)], wood).location = (x, y, 0)
+    for z in (.09, .32):
+        loft("hoop", [(z, .325, .325, 0), (z + .035, .338, .338, 0)], iron, caps=False).location = (x, y, 0)
+    P.tube(wood, (x, y, .3), (x, y, 1.0), .06, .05)
+    top = 3.05
+    for i in range(2600):
+        q = random.random() ** 1.35
+        z = .62 + (top - .62) * q
+        R = 1.02 * (1 - q) ** .85 + .05
+        a = random.uniform(0, 2 * math.pi)
+        r0, r1 = R * random.uniform(.05, .45), R * random.uniform(.75, 1.05)
+        c, s = math.cos(a), math.sin(a)
+        droop, w = random.uniform(.05, .16) * (r1 + .3), random.uniform(.03, .055)
+        p0, p1 = Vector((x + c * r0, y + s * r0, z + .06)), Vector((x + c * r1, y + s * r1, z - droop))
+        m, e = p0.lerp(p1, .55), Vector((-s, c, 0)) * w
+        P.add(needles, [p0, m + e - Vector((0, 0, .02)), p1, m - e - Vector((0, 0, .02)), m + Vector((0, 0, .035))],
+              [(0, 1, 4), (1, 2, 4), (2, 3, 4), (3, 0, 4)])
+        if random.random() < .30:
+            k = Vector((0, 0, .028))
+            P.add(snow, [p0.lerp(p1, .45) + k, m + e * .8 + k, p1 + k * .6, m - e * .8 + k, m + k * 2.4],
+                  [(0, 1, 4), (1, 2, 4), (2, 3, 4), (3, 0, 4)])
+    for i in range(150):
+        q = (i + .5) / 150
+        z, a = .62 + (top - .72) * q, i * 2.4
+        R = 1.02 * (1 - q) ** .85 + .06
+        P.bead(bulbs, (x + R * math.cos(a), y + R * math.sin(a), z - .04), .017)
+    P.bead(star, (x, y, top + .10), .10)
+
+
+def bicycle(P, iron, paint, at, way):
+    f, u = Vector((*way, 0)), Vector((0, 0, 1))
+    o = Vector((*at, 0))
+
+    def p(a, z):
+        return o + f * a + u * z
+    for a in (-.54, .54):
+        last = None
+        for j in range(25):
+            t = 2 * math.pi * j / 24
+            q = p(a + .34 * math.cos(t), .35 + .34 * math.sin(t))
+            if last:
+                P.tube(iron, last, q, .017, .017, 6)
+            if j % 3 == 0:
+                P.tube(iron, p(a, .35), q, .003, .003, 3)
+            last = q
+    for a, b, r in (((-.54, .35), (-.08, .30), .011), ((-.54, .35), (-.20, .82), .010), ((-.08, .30), (-.22, .90), .016),
+                    ((-.08, .30), (.36, .72), .018), ((-.18, .76), (.34, .84), .016), ((.54, .35), (.33, .92), .014),
+                    ((.33, .92), (.30, 1.02), .012)):
+        P.tube(paint, p(*a), p(*b), r, r, 8)
+    P.tube(iron, p(-.34, .94), p(-.10, .95), .055, .03)
+    side = f.cross(u)
+    P.tube(iron, p(.26, 1.03) - side * .27, p(.26, 1.03) + side * .27, .012, .012)
+
 
 def build_place():
     w = bpy.data.worlds.new("sky")
     S.world = w
     w.use_nodes = True
     n, l = w.node_tree.nodes, w.node_tree.links
-    sky = n.new("ShaderNodeTexSky")
-    for attr, v in (("sun_disc", False), ("sun_elevation", math.radians(34)),
-                    ("sun_rotation", math.radians(215)), ("altitude", 50)):
-        if hasattr(sky, attr):
-            setattr(sky, attr, v)
-    warm = n.new("ShaderNodeHueSaturation")                 # less blue in the shade
-    warm.inputs["Saturation"].default_value = 0.55
-    l.new(sky.outputs[0], warm.inputs["Color"])
-    l.new(warm.outputs[0], n["Background"].inputs[0])
-    n["Background"].inputs[1].default_value = 0.17
+    tc, sep, cr = n.new("ShaderNodeTexCoord"), n.new("ShaderNodeSeparateXYZ"), n.new("ShaderNodeValToRGB")
+    e = cr.color_ramp.elements
+    e[0].position, e[0].color = .0, (*lin("#e3b9a2"), 1)
+    e[1].position, e[1].color = .75, (*lin("#5f7fae"), 1)
+    e.new(.22).color = (*lin("#a9aec6"), 1)
+    l.new(tc.outputs["Generated"], sep.inputs[0])
+    l.new(sep.outputs["Z"], cr.inputs["Fac"])
+    l.new(cr.outputs["Color"], n["Background"].inputs[0])
+    n["Background"].inputs[1].default_value = .62
 
-    sun = bpy.data.lights.new("sun", "SUN")
-    sun.energy, sun.angle, sun.color = 4.6, math.radians(1.4), (1.0, 0.86, 0.68)
+    sun = bpy.data.lights.new("sun", "SUN")                   # through thin cloud
+    sun.energy, sun.angle, sun.color = 1.9, math.radians(9), (1.0, .80, .62)
     so = bpy.data.objects.new("sun", sun)
     so.rotation_euler = (math.radians(50), 0, math.radians(28))
     COL.objects.link(so)
 
-    g = material("paving", "#b9b2a6", 0.85)
-    n, l = g.node_tree.nodes, g.node_tree.links
-    tc, br, no, bu, mx = (n.new(k) for k in ("ShaderNodeTexCoord", "ShaderNodeTexBrick",
-                                             "ShaderNodeTexNoise", "ShaderNodeBump", "ShaderNodeMixRGB"))
-    br.inputs["Color1"].default_value = (*lin("#c2baac"), 1)
-    br.inputs["Color2"].default_value = (*lin("#afa798"), 1)
-    br.inputs["Mortar"].default_value = (*lin("#7f786c"), 1)
-    br.inputs["Scale"].default_value = 1.0
-    br.inputs["Mortar Size"].default_value = 0.006
-    br.inputs["Brick Width"].default_value, br.inputs["Row Height"].default_value = 0.8, 0.4
-    no.inputs["Scale"].default_value = 9.0
-    no.inputs["Detail"].default_value = 6.0
-    mx.blend_type, mx.inputs[0].default_value = "MULTIPLY", 0.22
-    bu.inputs["Strength"].default_value, bu.inputs["Distance"].default_value = 0.35, 0.004
-    l.new(tc.outputs["Object"], br.inputs["Vector"])
-    l.new(tc.outputs["Object"], no.inputs["Vector"])
-    l.new(br.outputs["Color"], mx.inputs[1])
-    l.new(no.outputs["Color"], mx.inputs[2])
-    l.new(mx.outputs[0], n["Principled BSDF"].inputs["Base Color"])
-    l.new(br.outputs["Fac"], bu.inputs["Height"])
-    bu.invert = True
-    l.new(bu.outputs[0], n["Principled BSDF"].inputs["Normal"])
-    mesh("ground", [(-60, -60, 0), (60, -60, 0), (60, 60, 0), (-60, 60, 0)], [(0, 1, 2, 3)], g, False)
+    cobbles()
+    snow = noisy(material("snow", "#e9eef6", .95), "#dbe3ef", "#f3f6fb", 6.0, .25, .02)
+    iron = material("iron", "#23292c", .5, .6)
+    bark = noisy(material("bark", "#4a3f38", .95), "#3a312b", "#5e5148", 20, .5)
+    wood = noisy(material("wood", "#7a5538", .7), "#694730", "#8a6443", 8)
+    needles = material("needles", "#1f3b2a", .9)
+    bulbs, star = glowing("bulbs", "#ffc46b", 9), glowing("star", "#ffd98a", 6)
+    houses(snow, iron)
 
-    stone = material("stone", "#a39a8b", 0.9)
-    leaf = material("leaf", "#5d7a3c", 0.75)
-    leaf2 = material("leaf2", "#7a8f45", 0.75)
-    bark = material("bark", "#6b5846", 0.9)
-    wood = material("wood", "#a9794c", 0.55)
-    iron = material("iron", "#3b4245", 0.45, 0.8)
-
-    for m, dark, light in ((leaf, "#3f5a28", "#7f9c4c"), (leaf2, "#5c7431", "#9db35c")):
-        n, l = m.node_tree.nodes, m.node_tree.links
-        no, cr, bu = n.new("ShaderNodeTexNoise"), n.new("ShaderNodeValToRGB"), n.new("ShaderNodeBump")
-        tc = n.new("ShaderNodeTexCoord")
-        no.inputs["Scale"].default_value, no.inputs["Detail"].default_value = 14.0, 8.0
-        cr.color_ramp.elements[0].color, cr.color_ramp.elements[1].color = (*lin(dark), 1), (*lin(light), 1)
-        cr.color_ramp.elements[0].position, cr.color_ramp.elements[1].position = .38, .64
-        bu.inputs["Strength"].default_value, bu.inputs["Distance"].default_value = .8, .05
-        l.new(tc.outputs["Object"], no.inputs["Vector"])
-        l.new(no.outputs["Fac"], cr.inputs["Fac"])
-        l.new(cr.outputs["Color"], n["Principled BSDF"].inputs["Base Color"])
-        l.new(no.outputs["Fac"], bu.inputs["Height"])
-        l.new(bu.outputs[0], n["Principled BSDF"].inputs["Normal"])
-
-    def bush(x, y, z, r, mat, flat=1.0):
-        ob = ball("leafs", r, mat, 5, (1, 1, flat))
-        ob.location = (x, y, z)
-        ob.rotation_euler = (random.random() * 6, random.random() * 6, random.random() * 6)
-        t = bpy.data.textures.new("t", "CLOUDS")
-        t.noise_scale = 0.22
-        d = ob.modifiers.new("d", "DISPLACE")
-        d.texture, d.strength, d.texture_coords = t, r * 0.55, "GLOBAL"
-        return ob
-
-    x0, y0, x1, _ = STORY["scenery"]["wall"]
-    box("wall", x0 - 14, y0 - 0.4, 0, x1 + 14, y0, 0.62, stone, 0.02)
-    for i in range(46):
-        bush(-22 + i, y0 - 0.55 + random.uniform(-0.1, 0.1), 0.85, random.uniform(0.55, 0.75),
-             random.choice((leaf, leaf2)), 0.9)
-    for i in range(60):                                          # far tree line
-        a = math.pi * 2 * i / 60
-        r = random.uniform(24, 34)
-        bush(r * math.cos(a), r * math.sin(a), random.uniform(1.2, 2.6), random.uniform(2.6, 4.4),
-             random.choice((leaf, leaf2)))
+    P = Pile()
     for x, y in STORY["scenery"]["trees"]:
-        loft("trunk", [(0, .17, .17, 0), (.12, .135, .135, 0), (1.2, .12, .12, 0), (2.6, .10, .10, 0)], bark).location = (x, y, 0)
-        for _ in range(9):
-            bush(x + random.gauss(0, .55), y + random.gauss(0, .55), random.uniform(2.6, 4.0),
-                 random.uniform(.6, .95), random.choice((leaf, leaf2)))
-        ring = loft("bed", [(0, .52, .52, 0), (.05, .52, .52, 0), (.05, .44, .44, 0), (.02, .44, .44, 0)], stone, caps=False)
-        ring.location = (x, y, 0)
+        bare_tree(P, bark, snow, x, y)
+        ob = loft("heap", [(0, .46, .46, 0), (.05, .40, .40, 0), (.10, .24, .24, 0), (.12, .10, .10, 0)], snow)
+        ob.location = (x, y, 0)
+    spruce(P, *STORY["scenery"]["spruce"], needles, snow, wood, iron, bulbs, star)
+    x0, y0, x1, y1 = STORY["scenery"]["square"]
+    bicycle(P, iron, material("bike", "#2d5d58", .35), (x1 - .35, 1.1), (0, 1))
+    bicycle(P, iron, material("bike2", "#8c2f2a", .35), (x0 + .35, -1.6), (0, 1))
+    for ax, ay, bx, by in ((x0, 4.8, x1, 6.6), (x0, -4.4, x1, -2.2), (-3.5, y0, -1.5, y1)):     # fairy lights
+        last, k = None, 46
+        for i in range(k + 1):
+            u = i / k
+            p = (ax + (bx - ax) * u, ay + (by - ay) * u, 5.1 - 1.15 * 4 * u * (1 - u))
+            if last:
+                P.tube(iron, last, p, .004, .004, 3)
+            P.bead(bulbs, (p[0], p[1], p[2] - .05), .028)
+            last = p
     bx, by = STORY["scenery"]["bench"]
     for s in (-.65, .65):
         box("leg", bx - .20, by + s - .03, 0, bx + .20, by + s + .03, .42, iron)
@@ -235,51 +460,63 @@ def build_place():
         box("slat", bx - .20 + i * .105, by - .9, .42, bx - .11 + i * .105, by + .9, .455, wood)
     for i in range(3):
         box("slat", bx - .20, by - .9, .54 + i * .12, bx - .17, by + .9, .63 + i * .12, wood)
+    box("cushion", bx - .19, by - .88, .45, bx + .19, by + .88, .53, snow, .035)
+    box("cushion", bx - .245, by - .88, .865, bx - .165, by + .88, .905, snow, .018)
     lx, ly = STORY["scenery"]["lamp"]
-    loft("lamp", [(0, .11, .11, 0), (.05, .11, .11, 0), (.07, .05, .05, 0), (3.4, .035, .035, 0)], iron).location = (lx, ly, 0)
-    ball("globe", .17, material("globe", "#f4efe2", .3, emit=.4)).location = (lx, ly, 3.5)
+    loft("lamp", [(0, .13, .13, 0), (.30, .11, .11, 0), (.36, .055, .055, 0), (3.2, .038, .038, 0), (3.24, .09, .09, 0)], iron).location = (lx, ly, 0)
+    ball("globe", .19, glowing("globe", "#ffc47a", 7)).location = (lx, ly, 3.42)
+    loft("lampcap", [(0, .16, .16, 0), (.05, .13, .13, 0), (.09, .05, .05, 0)], snow).location = (lx, ly, 3.57)
+    P.build("things")
 
 
 # ---- people -----------------------------------------------------------------
 
-LOOK = {  # jacket, trousers, shoes, skin, hair
-    "passer": ("#8d9a6b", "#4a4f57", "#e6e1d6", "#c99a78", "#5a4030"),
-    "stranger": ("#c98b3c", "#3f4654", "#2e2b2a", "#dcb08e", "#2f2621"),
-    "parent": ("#2f7f86", "#d2c4a8", "#8a5a3c", "#8d5f42", "#241c1a"),
+LOOK = {  # coat, trousers, boots, skin, hair, hat, scarf, mittens
+    "passer": ("#b98327", "#343b49", "#4b372b", "#c99a78", "#5a4030", "#7a2f2b", "#e6dcc8", "#7a2f2b"),
+    "stranger": ("#8c3a2c", "#2c313c", "#221f1e", "#dcb08e", "#2f2621", "#33455a", "#33455a", "#26282c"),
+    "parent": ("#2b6a61", "#443a36", "#8a5a3c", "#8d5f42", "#241c1a", "#ece2cf", "#c9772f", "#ece2cf"),
 }
 
 
 class Figure:
     def __init__(self, name, h=1.72):
-        jacket, trousers, shoes, skin, hair = (
+        jacket, trousers, shoes, skin, hair, hat, scarf, mitten = (
             material(f"{name}{i}", c, r, sheen=s) for i, (c, r, s) in enumerate(zip(
-                LOOK[name], (.85, .85, .5, .55, .7), (.4, .3, 0, 0, .3))))
+                LOOK[name], (.85, .85, .5, .55, .7, .95, .95, .95), (.4, .3, 0, 0, .3, .7, .7, .7))))
         k, self.p, self.h = h / 1.72, {}, h
         P = self.p
 
-        def limb(key, L, prof, mat):
-            P[key] = loft(name + key, [(-L * u * k, a * k, b * k, d * k) for u, a, b, d in prof], mat, 24)
+        def limb(key, L, prof, mat, pad=0.0):
+            P[key] = loft(name + key, [(-L * u * k, (a + pad) * k, (b + pad) * k, d * k) for u, a, b, d in prof], mat, 24)
         for s in "LR":
             limb("thigh" + s, .42, [(-.06, .060, .066, 0), (0, .084, .090, 0), (.25, .083, .088, 0),
-                                    (.6, .070, .073, 0), (.9, .060, .062, 0), (1.03, .056, .058, 0)], trousers)
+                                    (.6, .070, .073, 0), (.9, .060, .062, 0), (1.03, .056, .058, 0)], trousers, .010)
             limb("shin" + s, .42, [(-.06, .052, .054, 0), (.02, .060, .062, 0), (.3, .062, .068, -.008),
-                                   (.65, .056, .060, 0), (.90, .058, .064, .004), (.95, .056, .062, .004)], trousers)
+                                   (.65, .056, .060, 0), (.90, .058, .064, .004), (.95, .056, .062, .004)], trousers, .008)
+            limb("boot" + s, .42, [(.60, .066, .070, 0), (.61, .076, .080, 0), (.66, .076, .080, 0), (.80, .070, .074, .002), (1.02, .064, .072, .006)], shoes)
             limb("upper" + s, .30, [(-.062, .022, .024, 0), (-.048, .038, .040, 0), (-.02, .052, .054, 0), (.12, .057, .059, 0),
-                                    (.6, .049, .051, 0), (1.05, .045, .047, 0)], jacket)
+                                    (.6, .049, .051, 0), (1.05, .045, .047, 0)], jacket, .014)
             limb("fore" + s, .27, [(-.06, .036, .038, 0), (.02, .047, .049, 0), (.4, .045, .047, 0),
-                                   (.93, .036, .038, 0), (.95, .030, .032, 0)], jacket)
-            P["hand" + s] = loft(name + "hand", [(.02, .020, .024, 0), (-.03, .022, .036, 0), (-.08, .021, .042, .004),
-                                                 (-.13, .018, .036, .010), (-.165, .010, .020, .014)], skin, 20)
-            for q, r, m in (("kneeB", .061, trousers), ("elbowB", .047, jacket)):
+                                   (.93, .036, .038, 0), (.95, .030, .032, 0)], jacket, .012)
+            P["hand" + s] = loft(name + "hand", [(.05, .042, .044, 0), (.01, .040, .043, 0), (-.03, .032, .044, 0), (-.08, .034, .052, .004),
+                                                 (-.13, .031, .047, .008), (-.165, .022, .032, .012), (-.180, .008, .012, .012)], mitten, 20)
+            for q, r, m in (("kneeB", .070, trousers), ("elbowB", .060, jacket)):
                 P[q + s] = ball(name + q, r * k, m)
             shoe = [(-.085, .030, .020, 0), (-.075, .038, .034, 0), (-.02, .041, .046, 0), (.05, .043, .038, -.008),
                     (.12, .048, .027, -.018), (.165, .043, .021, -.023), (.19, .024, .013, -.029)]
-            ob = loft(name + "shoe", [(z, a, b, d) for z, a, b, d in shoe], shoes, 24, 2.6)
-            sole = loft(name + "sole", [(z, a * 1.06, .010, -.040) for z, a, b, d in shoe], material("sole", "#efeae0", .7), 24, 3)
+            ob = loft(name + "shoe", [(z * 1.06, a * 1.18, b * 1.15, d) for z, a, b, d in shoe], shoes, 24, 2.6)
+            sole = loft(name + "sole", [(z * 1.06, a * 1.26, .013, -.040) for z, a, b, d in shoe], material("sole", "#1d1b1a", .8), 24, 3)
             sole.parent = ob
             P["shoe" + s] = ob
         P["hips"] = loft(name + "hips", [(-.10, .09, .075, 0), (-.05, .150, .110, 0), (.02, .158, .112, 0), (.06, .146, .098, 0), (.12, .130, .080, 0)], trousers, 32, 2.3)
-        P["torso"] = loft(name + "torso", [(z * k, a * k, b * k, d) for z, a, b, d in (
+        P["coat"] = loft(name + "coat", [(z * k, a * k, b * k, 0) for z, a, b in (
+            (-.345, .230, .214), (-.335, .241, .226), (-.20, .240, .208), (-.05, .230, .174), (.08, .200, .142), (.16, .178, .118))], jacket, 36, 2.3)
+        P["scarf"] = loft(name + "scarf", [(-.045, .070, .070, .0), (-.04, .100, .094, .008), (-.01, .108, .102, .012), (.015, .096, .092, .012),
+                                           (.030, .104, .098, .012), (.060, .092, .092, .010), (.070, .066, .072, .006)], scarf, 32)
+        P["hat"] = loft(name + "hat", [(.028, .080, .097, -.010), (.026, .092, .110, -.009), (.070, .093, .110, -.012), (.074, .087, .103, -.013),
+                                       (.115, .080, .094, -.015), (.150, .058, .068, -.017), (.170, .028, .034, -.018), (.176, .008, .010, -.018)], hat, 32)
+        P["bobble"] = ball(name + "bobble", .034 * k, scarf)
+        P["torso"] = loft(name + "torso", [(z * k, a * 1.09 * k, b * 1.12 * k, d) for z, a, b, d in (
             (-.52, .165, .122, 0), (-.50, .172, .128, 0), (-.36, .164, .120, 0), (-.22, .176, .124, 0), (-.10, .186, .122, 0),
             (-.035, .176, .104, 0), (.005, .128, .080, 0), (.030, .070, .062, 0), (.050, .058, .058, 0), (.058, .050, .050, 0))], jacket, 36, 2.35)
         P["neck"] = loft(name + "neck", [(-.04, .050, .052, 0), (.10, .046, .050, .006)], skin, 20)
@@ -288,7 +525,7 @@ class Figure:
         P["hair"] = loft(name + "hair", [(-.045, .060, .055, -.044), (0, .078, .078, -.022), (.05, .084, .098, -.010), (.095, .077, .096, -.006),
                                          (.13, .050, .062, -.006), (.146, .012, .016, -.006)], hair, 32)
         for o in P.values():
-            if o.name.startswith(name + "torso") or "hips" in o.name:
+            if o.name.startswith((name + "torso", name + "coat", name + "hips")):
                 o.modifiers.new("s", "SUBSURF").render_levels = 1
 
     def show(self, on):
@@ -312,6 +549,8 @@ class Figure:
             for n, a, b, full in (("thigh", "hip", "knee", .245 * self.h), ("shin", "knee", "ankle", .246 * self.h)):
                 stretch = (Vector(g[a]) - Vector(g[b])).length / full
                 P[n + s].matrix_world = frame_between(g[a], g[b], side) @ Matrix.Diagonal((1, 1, stretch, 1))
+                if n == "shin":
+                    P["boot" + s].matrix_world = P[n + s].matrix_world.copy()
             P["kneeB" + s].matrix_world = Matrix.Translation(Vector(g["knee"]))
             p = g["pitch"]
             z = f * math.cos(p) - up * math.sin(p)               # shoe runs heel to toe along its z
@@ -326,21 +565,27 @@ class Figure:
             tip = (w - e).normalized().lerp(f * .75 - up * .65, a["grip"])
             P["hand" + s].matrix_world = frame_between(w, w + tip, side if a["grip"] < .5 else l)
         P["hips"].matrix_world = body(d["pelvis"], d["lean"] * .4)
+        # The coat gives way to a long step instead of letting a thigh through.
+        step = max(abs((Vector(g["knee"]) - Vector(g["hip"])).dot(f)) for g in d["legs"]) / self.h
+        P["coat"].matrix_world = body(d["pelvis"], d["lean"] * .4) @ Matrix.Diagonal((1, .92 + 2.9 * min(step, .15), 1, 1))
         P["torso"].matrix_world = body(d["neck"], d["lean"], d["twist"])
+        P["scarf"].matrix_world = body(Vector(d["neck"]) + up * .015, d["lean"])
         P["neck"].matrix_world = body(Vector(d["neck"]) + up * .01, d["lean"])
-        for q in ("head", "hair"):
+        for q in ("head", "hair", "hat"):
             P[q].matrix_world = body(d["head"], d["lean"] * .5)
+        P["bobble"].matrix_world = body(d["head"], d["lean"] * .5) @ Matrix.Translation((0, -.018, .198))
 
 
 # ---- stroller ---------------------------------------------------------------
 
-FINISH = [  # by what the CAD says a part is made of: roughness, metallic, sheen
+FINISH = [
+    ("sheepskin", (1.0, 0, .9)), ("wool", (1.0, 0, .9)), ("leather", (.42, 0, .1)), ("reflect", (.22, .6, 0)), ("quilt", (.8, 0, .4)),  # by what the CAD says a part is made of: roughness, metallic, sheen
     ("rubber", (.85, 0, 0)), ("canvas", (.92, 0, .5)), ("cotton", (.92, 0, .5)), ("webbing", (.85, 0, .3)),
     ("silicone", (.65, 0, .1)), ("6061", (.34, .92, 0)), ("5754", (.42, .92, 0)), ("steel", (.28, 1.0, 0)),
     ("stainless", (.25, 1.0, 0)), ("bronze", (.35, 1.0, 0)), ("acrylic", (.35, 0, 0)),
 ]
-ROLLS = {"rear": (("rear_wheel", "rear_tyre", "lock_disc", "hub_cap", "rear_bearing"), .125),
-         "front": (("front_wheel", "front_tyre", "front_bearing"), .090)}
+ROLLS = {"rear": ("rear_wheel", "rear_tyre", "lock_disc", "hub_cap", "rear_bearing", "disc_insert"),
+         "front": ("front_wheel", "front_tyre", "front_bearing")}
 PIN_TRAVEL = .009
 
 
@@ -367,6 +612,8 @@ class Stroller:
             m.translation *= .001
             ob.matrix_local = m
             self.parts[name], self.rest[name] = ob, m
+        self.radius = {q: max(self.parts[q + "_tyre_l"].dimensions) / 2 for q in ROLLS}
+        print("tyres", {q: round(v, 4) for q, v in self.radius.items()})
         self.light = material("light", TEAL, .4, emit=3)
         self.parts["light_ring"].data.materials[0] = self.light
         self.ghost = material("ghost", "#b9ad97", .25, alpha=.13)
@@ -381,10 +628,11 @@ class Stroller:
                                          Matrix.Rotation(angle, 4, axis) @ Matrix.Translation(-c) @ self.rest[name])
 
     def set(self, q, shot, seconds):
-        for names, r in ROLLS.values():
+        for end, names in ROLLS.items():
+            r = self.radius[end]
             for n in self.parts:
                 if n.startswith(names):
-                    c = self.rest[n].translation
+                    c = self.rest[end + "_tyre_l"].translation     # all four turn about x
                     self.turn(n, c, "X", q["rolled"] / r)
         for side, sg in (("l", 1), ("r", -1)):
             for n in ("lock_pin_", "knob_", "lock_spring_", "pin_magnet_"):
@@ -431,7 +679,7 @@ def aim(co, cam, shot):
 SUN = Matrix.Rotation(math.radians(28), 3, "Z") @ Matrix.Rotation(math.radians(50), 3, "X") @ Vector((0, 0, -1))
 
 
-def moving_points(q, shot):
+def moving_points(q, shot, relit):
     """World points whose picture, or shadow, may differ from the empty set."""
     pts = []
     if shot == "pin":
@@ -445,7 +693,7 @@ def moving_points(q, shot):
         y = -q["rolled"]
         pts += [Vector((i, y + j, k)) for i in (-.32, .32) for j in (-.50, .66) for k in (0, 1.10)]
         pts += [Vector((i, j, k)) for i in (-.32, .32) for j in (-.50, .66) for k in (0, 1.10)]
-    elif shot != "title":
+    elif relit:                                          # the light ring on the handle
         pts += [Vector((i, .59 + j, 1.03 + k)) for i in (-.07, .07) for j in (-.05, .05) for k in (-.04, .04)]
     out = []
     for p in pts:
@@ -532,7 +780,7 @@ def main():
         r.use_border = r.use_crop_to_border = True
         inv, f = co.matrix_world.inverted(), cam.lens / cam.sensor_width
         uv = []
-        for p in moving_points(q, q["shot"]):
+        for p in moving_points(q, q["shot"], q["state"] != STORY["frames"][first[q["shot"]]]["state"]):
             v = inv @ p
             if v.z < -.02:
                 uv.append((.5 + f * v.x / -v.z, .5 + f * v.y / -v.z * W / H))

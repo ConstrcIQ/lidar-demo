@@ -25,9 +25,18 @@ OWN_WALLS = [w for x, y, edge, depth in FRAME_LEGS
              for w in box_walls(x, y, depth / 2, edge / 2, math.atan2(y, x))]
 
 
+SHELTER = 0.45               # m from the LiDAR: the deck keeps falling snow off
+FLAKE_SEEN = 1.5             # m over which a snowflake's echo fades by e
+
+
 class Lidar:
+    """`snow` is how many flakes a beam meets per metre close to the sensor. In
+    0.04 every sixteenth beam or so ends at a flake. `slush` lists the bearings
+    (centre, half width) where muck on the window gives an echo at once."""
+
     def __init__(self, rng, sigma=0.012, dropout=0.02, ghost=0.001,
-                 max_range=12.0, own_walls=OWN_WALLS):
+                 max_range=12.0, own_walls=OWN_WALLS, snow=0.0, slush=(), weather=None):
+        self.snow, self.slush, self.weather = snow, slush, weather
         self.rng, self.sigma, self.dropout, self.ghost = rng, sigma, dropout, ghost
         self.max_range = max_range
         self.own = np.array(own_walls, float).reshape(-1, 4)
@@ -82,4 +91,20 @@ class Lidar:
         g = rng.random(BEAMS) < self.ghost          # sun, rain, dust
         out[g] = rng.uniform(0.3, 6, g.sum())
         out[~np.isfinite(out)] = 0
+        if self.snow:
+            self.add_snow(out)
+        for at, half in self.slush:
+            q = np.abs((ang - at + math.pi) % (2 * math.pi) - math.pi) < half
+            out[q] = self.weather.uniform(0.03, 0.06, q.sum())
         return ang, out
+
+    def add_snow(self, out):
+        """Flakes hide what is behind them. None is hit twice: in the tenth of a
+        second between two turns it falls further than the beam is thick."""
+        w = self.weather
+        hit = w.random(BEAMS) < 1 - math.exp(-self.snow * FLAKE_SEEN)
+        r = SHELTER + w.exponential(FLAKE_SEEN, BEAMS)
+        both = np.roll(hit, 1) & (w.random(BEAMS) < 0.2)       # a big flake fills two beams
+        r[both] = np.roll(r, 1)[both] + w.normal(0, 0.01, both.sum())
+        hit = (hit | both) & ((out == 0) | (r < out))
+        out[hit] = r[hit]
