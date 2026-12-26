@@ -32,7 +32,7 @@ class Config(C.Structure):
             "still_speed", "creep_distance", "catch_distance")] + [
         (n, C.c_uint32) for n in ("grip_on_ms", "grip_off_ms", "settle_ms",
                                   "button_lock_ms", "button_free_ms", "override_ms",
-                                  "start_ms", "alone_ms", "idle_ms",
+                                  "idle_free_ms", "warn_ms", "start_ms", "alone_ms", "idle_ms",
                                   "scan_timeout_ms", "pin_timeout_ms")]
 
 

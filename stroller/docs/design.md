@@ -26,10 +26,10 @@ It stops the stroller from being wheeled away. It doesn't stop anyone from lifti
 | Dark by four in the afternoon | Reflective piping on the hood, and a light ring on the handle |
 | Snow and slush under the wheels | Wide tyres with deep tread on solid foam, so they can't go flat |
 | Slush thrown at the sensor and the lock | Mud flaps behind the front wheels, a brow over the LiDAR window, seals round the pins, drain holes |
-| Mittens | A pressure strip in the handle instead of a touch sensor, and a lock button big enough for a mittened thumb |
+| Mittens | Pressure strips on the front and back of the handle instead of a touch sensor, and a lock button big enough for a mittened thumb |
 | Falling snow in front of the LiDAR | A snow filter, see [Finding footsteps](#finding-footsteps) |
 | Snow on the LiDAR window | The firmware notices, because it can no longer see its own frame. Parked, it locks |
-| A cold battery | An insulated pouch. Charge it indoors, above 5 °C |
+| A cold battery | An insulated pouch, and a charger that is meant to refuse below 5 °C, because charging a frozen lithium battery can damage it and start a fire |
 
 **Locked wheels still slide on ice.** See the table under [When it locks and lets go](#when-it-locks-and-lets-go).
 
@@ -75,27 +75,38 @@ The code is `fg_tick`. These rules come before anything the LiDAR says, and each
 
 - **While the parent pushes it, only the button locks it.** Losing the key signal, the LiDAR or the battery changes nothing but the light.
 - **It never lets go by itself.** On a slope, that would send it rolling.
-- **Letting go takes a hand, a key and a press.** A touch on the grip isn't enough, even with the parent's phone nearby, because that could be a brother or sister while the parent sits next to them. If the phone is dead, holding grip and button for ten seconds also works, with the buzzer sounding the whole time.
+- **Letting go takes a hand, a key and a press.** A touch on the grip isn't enough, even with the parent's phone nearby, because that could be a brother or sister while the parent sits next to them. If the phone is dead, holding grip and button for ten seconds also works, with the buzzer sounding from the first second on.
 - **It also locks** if somebody without the key grips the handle, if it rolls with no hand on it, if the LiDAR goes silent or its window is covered, if the battery is low, or from the app.
-- **It doesn't trust the grip for ever.** A wet or broken grip sensor could feel a hand that isn't there. So it locks after standing still for a minute with a hand on it, or 15 seconds if the phone or fob is gone too.
+- **It doesn't trust the grip for ever.** A wet or broken grip sensor could feel a hand that isn't there. So it locks after standing still for a minute with a hand on it, or 15 seconds if the phone or fob is gone too. After locking itself like that, it takes a 1.5 second press to release, so that a press meant to lock it doesn't set it free.
 - **It doesn't grab a stroller that is moving fast.** Above 0.4 m/s it sounds the buzzer, and locks once it is slow enough. If it is gathering speed with no hand on it, the limit is 1 m/s, because a hard stop is then better than a runaway. A stop that sudden while rolling backwards could tip it, and that needs testing.
+- **It warns before it stops somebody who is pushing.** If the grip doesn't feel the hand and the speed is steady, it buzzes for 1.5 seconds first.
+- **It doesn't take silent wheel sensors for standing still.** If the LiDAR sees the street go by for five seconds while both wheel sensors are quiet, it shows red, buzzes, and locks only once it is standing still with no hand on it. This needs something to see on the street, so it doesn't work between two bare walls.
 - **A power cut changes nothing.** If the pins are in when the power comes back, it stays locked. If they are out, it first checks for half a second whether somebody is pushing. The motors don't move in that time.
-- **The light tells what it is doing.** Teal: watching. Blinking amber: locked, but no pin has found a slot yet, so rock it until the light is steady. Steady amber: a pin is in. White: free to push. Red: something is wrong.
+- **The light tells what it is doing.** Teal: watching. Blinking amber: locked, but no pin has found a slot yet, so rock it until the light is steady. Steady amber: a pin is in. White: free to push. Red: brush the window, charge soon, and park with the knobs. Red with the buzzer: a fault. No light: the battery is flat and the button is dead, so park with the knobs.
 
-`tests/test_wheels.py` lets go of the handle on a slope, with the wheel sensor's coarse pulses and pins that need a slot. This is the longest it rolled before it stopped, out of 60 times on each slope:
+`tests/test_wheels.py` lets go of the handle on a slope, with the wheel sensor's coarse pulses and pins that need a slot. This is the longest it rolled before it stopped, out of 40 times each:
 
-| Slope | Dry | Dry, button first | Packed snow | Packed snow, button first | Ice | Ice, button first |
-|---|---|---|---|---|---|---|
-| 3% | 0.10 m | 0.03 m | 0.11 m | 0.03 m | 0.17 m | 0.05 m |
-| 5% | 0.14 m | 0.03 m | 0.19 m | 0.04 m | **slides** | **slides** |
-| 8% | 0.19 m | 0.04 m | 0.40 m | 0.08 m | **slides** | **slides** |
-| 10% | 0.22 m | 0.04 m | 0.86 m | 0.15 m | **slides** | **slides** |
-| 12% | 0.26 m | 0.04 m | **slides** | **slides** | **slides** | **slides** |
-| 15% | 0.32 m | 0.05 m | **slides** | **slides** | **slides** | **slides** |
+| Let go from standing | Dry | Wet | Packed snow | Ice |
+|---|---|---|---|---|
+| 3% slope | 0.09 m | 0.09 m | 0.10 m | 0.15 m |
+| 5% | 0.14 m | 0.15 m | 0.21 m | **slides** |
+| 8% | 0.20 m | 0.23 m | 0.65 m | **slides** |
+| 10% | 0.23 m | 0.28 m | **slides** | **slides** |
+| 15% | 0.36 m | 0.62 m | **slides** | **slides** |
 
-"Slides" means all 60 kept going. The wheel sensors can't feel that either, since the wheels aren't turning. So on ice, keep hold of the handle and wear the wrist strap.
+| Button pressed first | Dry | Wet | Packed snow | Ice |
+|---|---|---|---|---|
+| 3% slope | 0.03 m | 0.03 m | 0.03 m | 0.05 m |
+| 5% | 0.03 m | 0.03 m | 0.05 m | **slides** |
+| 8% | 0.04 m | 0.04 m | 0.12 m | **slides** |
+| 10% | 0.04 m | 0.05 m | **slides** | **slides** |
+| 15% | 0.05 m | 0.09 m | **slides** | **slides** |
 
-These distances assume a pin that is free 0.15 s after the command, and tyres that slow it at 0.35 g dry, 0.12 g on packed snow and 0.05 g on ice with both wheels held. None of that has been measured.
+"Slides" means that all 40 kept going. The wheel sensors can't feel that, since the wheels aren't turning. So on ice, keep hold of the handle and wear the wrist strap.
+
+**Let go at walking pace and it doesn't stop itself.** At 1.2 m/s, all 40 were still rolling after 8 seconds on every slope from 1% up. At a slow 0.6 m/s it stopped itself on dry slopes up to 8%, after as much as 3 m, and got away at 10%. The pins can't go in at that speed. Stop first, press the button, and then let go.
+
+These distances assume a pin that is free 0.15 s after the command, and rear tyres that slow it at 0.30 g dry, 0.21 g wet, 0.10 g on packed snow and 0.05 g on ice with both wheels held. None of that has been measured.
 
 ## The lock
 
@@ -107,10 +118,10 @@ A slot is 10 mm wide and the next one is 39 mm of rolling away. So the pin goes 
 |---|---|---|
 | Pin fully in, pin fully out | A ring magnet on the pin and two hall switches | Shows that a pin moved, and whether it found a slot |
 | Wheel movement | An inductive sensor facing the slots, one pulse per 39 mm | Speed and rolling away. The first pulse shows only that it moved, not how fast (`firmware/core/wheel.c`) |
-| Hand | A pressure strip under the handle's leather | Works through mittens |
+| Hand | Pressure strips under the handle's leather, front and back | Meant to feel a hand through mittens, wherever it holds |
 | Key | Bluetooth distance to a paired phone or fob | |
 
-On a Cortex-M4F the firmware core needs 9.2 KB of program memory and 21 KB of RAM. In the emulator, which counts instructions and not clock cycles, a scan takes about 124,000 instructions and at most 133,000. The emulated chip and the PC make the same decisions at the same moments from the same serial data.
+On a Cortex-M4F the firmware core needs 10 KB of program memory and 24 KB of RAM. In the emulator, which counts instructions and not clock cycles, a scan takes about 125,000 instructions and at most 144,000. The emulated chip and the PC make the same decisions at the same moments from the same serial data.
 
 ## Results
 
@@ -143,13 +154,14 @@ Over all approaches in snow, **98.8%** were caught in time, and dry 99.8%. Over 
 ## Limits
 
 - **Real snow, sunlight, rain, black trousers and glass are untested.** The model has snow and noise, but how a real STL-19P sees snowflakes is my guess. This is the biggest open question.
-- **Ice beats any wheel lock.** Locked tyres slide on a slope of about 5% on ice and 12% on packed snow.
-- **A footmuff can get too warm.** Feel the child's neck, above all indoors.
+- **Ice beats any wheel lock.** In the model, locked tyres slide from a slope of about 5% on ice and 10% on packed snow.
+- **A footmuff can get too warm.** Feel the child's neck, above all indoors. The cloth near the child's face must never be able to close, and it has to be flame-retardant.
+- **With a flat battery there is only the knobs.** One on each rear wheel, by hand.
 - **It looks at one height.** It misses anything that doesn't cross 27 cm, such as a crawling child or a step up.
 - **It can't tell who is coming.** Friends lock it as well as strangers, and so do most dogs and balls. That costs the parent one half-second press.
 - **The key works by distance.** While the parent is within about 2 m, anybody who holds the grip and presses the button can release it.
 - **The knobs work for everybody.** They have to, for a flat battery, so the lock slows a thief down rather than stopping one.
-- **The automatic lock isn't a parking brake.** Let go without pressing the button on a slippery slope, or while walking fast downhill, and it can get away. In the model, letting go at 0.6 m/s on a dry 10% slope did. The wrist strap is there for that.
+- **The automatic lock isn't a parking brake.** Let go while walking downhill, even gently, and it gets away. The wrist strap is there for that. On a steep slope, a lock while it rolls backwards could tip it over, so park across the slope.
 - **The board software isn't written.** The core runs, but there are no drivers yet for the motor, Bluetooth pairing, buzzer or lights.
 - **It isn't certified.** A stroller for sale has to meet standards such as EN 1888-1 in Europe, or [16 CFR part 1227](https://www.cpsc.gov/Business--Manufacturing/Business-Education/Business-Guidance/Carriages-and-Strollers) in the US. Nothing here has been checked against them.
 

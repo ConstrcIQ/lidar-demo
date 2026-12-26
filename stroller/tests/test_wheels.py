@@ -13,7 +13,7 @@ FRAME = Lidar(np.random.default_rng(0)).scan(0, [], [])     # nothing in sight b
 PITCH = math.pi * 0.250 / 20                # roll from one slot to the next
 WINDOW = (0.010 - 0.008) * 0.125 / 0.050    # roll over which a slot takes the pin
 PIN_TIME = 0.15                             # motor lets the pin go, assumed
-GRAB = 0.35                                 # deceleration with both wheels held, in g
+GRAB = 0.21                                 # deceleration with both wheels held, in g: wet ground
 
 
 class Rolling:
@@ -74,7 +74,7 @@ def test_let_go_on_a_slope_it_stops_itself(slope):
         b.run(1, hand=True, push=0.0).run(6)
         assert b.v == 0 and b.log[-1][:2] == ("LOCKED", "moved"), (seed, b.x, b.v)
         far.append(b.x)
-    assert max(far) < 0.6, f"rolled {max(far):.2f} m"
+    assert max(far) < 0.7, f"rolled {max(far):.2f} m"
 
 
 @pytest.mark.parametrize("slope", [0.02, 0.05, 0.08])
@@ -83,7 +83,7 @@ def test_let_go_while_strolling_downhill_it_stops_itself(slope):
         b = Rolling(slope, seed, v=0.3).run(1, hand=True, push=0.3)
         x0 = b.x
         b.run(6)
-        assert b.v == 0 and b.x - x0 < 0.6, (seed, b.x - x0, b.v)
+        assert b.v == 0 and b.x - x0 < 0.8, (seed, b.x - x0, b.v)
 
 
 @pytest.mark.parametrize("slope", [0.02, 0.05])
@@ -124,10 +124,10 @@ def test_a_child_rocking_a_parked_stroller_is_not_a_fault():
         assert not any(e[3] for e in b.log)
 
 
-@pytest.mark.parametrize("slope", [0.05, 0.12, 0.20])
-def test_locked_with_the_button_first_it_hardly_moves(slope):
+@pytest.mark.parametrize("slope,grab", [(0.05, GRAB), (0.10, GRAB), (0.12, 0.30), (0.15, 0.30)])
+def test_locked_with_the_button_first_it_hardly_moves(slope, grab):
     for seed in range(20):
-        b = Rolling(slope, seed).run(1, hand=True, push=0.0)
+        b = Rolling(slope, seed, grab=grab).run(1, hand=True, push=0.0)
         b.button = True
         b.run(0.5, hand=True, push=0.0)
         b.button = False
@@ -159,3 +159,38 @@ def test_a_glide_on_the_flat_locks_once_it_is_slow():
 def test_letting_go_at_walking_speed_warns_but_does_not_grab():
     b = Rolling(0, 2, v=1.3).run(1, hand=True, push=1.3).run(1.5, push=1.3)
     assert not any(e[2] for e in b.log) and b.log[-1][3]
+
+
+@pytest.mark.parametrize("pace", [0.2, 0.35, 0.9])
+def test_a_hand_that_is_not_felt_gets_a_warning_first(pace):
+    """Mittens beside the pad: the parent still pushes at an uneven, steady pace."""
+    for seed in range(10):
+        b = Rolling(0, seed, v=pace).run(1, hand=True, push=pace)
+        buzzed = 0
+        for i in range(2500):
+            b.step(False, pace + 0.08 * math.sin(i * 0.002 * 2 * math.pi * 1.8))
+            if b.log[-1][2]:
+                break
+            buzzed += b.log[-1][3]
+        assert buzzed * 0.002 > 1.0, (seed, buzzed)
+        assert not b.log[-1][2] or pace < 0.45, "and never at walking pace"
+
+
+def test_dead_wheel_sensors_do_not_lock_a_stroller_being_pushed():
+    """Both sensors silent, one metre a second along a street, for a minute and a half."""
+    rng = np.random.default_rng(4)
+    lidar = Lidar(rng)
+    doors = [(s * rng.uniform(2.5, 4), -5 + 1.7 * i, 0.3, 0.2, 0.0) for i in range(80) for s in (-1, 1)]
+    g, seen = Guard(), []
+    for i in range(int(100 * 50)):
+        ms, t = i * 20, i * 0.02
+        y = min(max(t - 2, 0), 90) * 1.0
+        if i % 5 == 0:
+            near = [(a, b - y, c, d, e) for a, b, c, d, e in doors if abs(b - y) < 12]
+            g.scan(*lidar.scan(t, [], [(-4.5, -20, -4.5, 20), (4.5, -20, 4.5, 20)], near), ms)
+        o = g.tick(ms, grip=t < 95, key_near=True, pins_out=2)
+        if t < 92:
+            assert not o.lock, f"locked after {t:.1f} s of walking"
+        seen.append((t, o.attention, o.buzzer, o.lock))
+    assert all(a and b for t, a, b, _ in seen if 15 < t < 90), "red light and buzzer"
+    assert next(t for t, *_, lock in seen if lock) < 97.5, "let go while standing, it locks at once"

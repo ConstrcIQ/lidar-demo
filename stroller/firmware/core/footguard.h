@@ -71,6 +71,9 @@ typedef struct {
     uint32_t button_lock_ms;         /* a press this long locks               */
     uint32_t button_free_ms;         /* ...and frees, with grip and key       */
     uint32_t override_ms;            /* ...or with grip alone, buzzer sounding*/
+    uint32_t idle_free_ms;           /* ...if it locked itself in their hands */
+    uint32_t warn_ms;                /* buzz this long before stopping a steady
+                                        roll: it may be a hand nobody felt    */
     uint32_t start_ms;               /* after power-on: watch, move nothing   */
     uint32_t alone_ms;               /* gripped but standing still, no key    */
     uint32_t idle_ms;                /* ...with the key: lock after this long */
@@ -158,6 +161,11 @@ typedef struct {
     bool       touch_armed;
     float      snow;        /* lone echoes per scan, averaged                  */
     uint8_t    blind_scans;
+    uint16_t   world[FG_BG_BINS];  /* ranges a second ago, to feel movement   */
+    uint32_t   world_ms;
+    uint8_t    world_moving;       /* for how many seconds in a row           */
+    bool       wheels_dead;        /* the street goes by, the wheels say no   */
+    bool       let_go_rolling;
     fg_reason  alarm;       /* perception verdict of the latest scan          */
     /* policy */
     fg_outputs out;

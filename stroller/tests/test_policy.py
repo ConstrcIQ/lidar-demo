@@ -260,3 +260,23 @@ def test_the_light_warns_while_pushing_without_locking():
             seen.append(o.attention)
             assert not o.lock
         assert seen[-1], trouble
+
+
+def test_after_locking_in_their_hands_the_usual_press_does_not_free_it():
+    b = Bench().run(62, grip=True, key_near=True)
+    assert (b.state, b.reason) == ("LOCKED", "idle")
+    b.run(1.2, grip=True, key_near=True, button=True).run(0.2, grip=True, key_near=True)
+    assert b.state == "LOCKED", "meant to lock it, so it must stay locked"
+    b.run(1.7, grip=True, key_near=True, button=True)
+    assert b.state == "DRIVE"
+
+
+def test_people_passing_do_not_look_like_a_moving_street():
+    crowd = [Walker(Path([(-6, y), (6, y + 0.4)], 1.3, delay=d), phase=d) for y, d in
+             ((1.6, 1), (2.2, 3), (-2.0, 4), (1.8, 7), (-1.7, 9), (2.6, 11))]
+    b = Bench(crowd)
+    room = [(-7, -7, 7, -7), (7, -7, 7, 7), (7, 7, -7, 7), (-7, 7, -7, -7)]
+    scan = b.lidar.scan
+    b.lidar.scan = lambda t, actors, walls: scan(t, actors, room)
+    b.run(20, grip=True, key_near=True)
+    assert b.state == "DRIVE" and not any(e[4] for e in b.log)

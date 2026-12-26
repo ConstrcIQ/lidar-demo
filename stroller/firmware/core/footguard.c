@@ -56,6 +56,8 @@ void fg_default_config(fg_config *c)
     c->button_lock_ms = 60;
     c->button_free_ms = 500;
     c->override_ms = 10000;
+    c->idle_free_ms = 1500;
+    c->warn_ms = 1500;
     c->start_ms = 500;
     c->alone_ms = 15000;
     c->idle_ms = 60000;
@@ -200,6 +202,36 @@ static void check_window(fg_t *g, const fg_point *pts, int n)
 }
 
 static bool blind(const fg_t *g) { return g->blind_scans >= 10; }
+
+/*
+ * Does the world go by? Once a second every bearing is compared with a second
+ * ago. The wheel sensors say the same more precisely, but if both are dead they
+ * say that a stroller at walking pace stands still. Echoes within a metre are
+ * left out: snow, the frame and the parent's own feet.
+ */
+static void watch_world(fg_t *g, const fg_point *pts, int n, uint32_t now)
+{
+    if (g->world_ms != 0 && now - g->world_ms < 1000u) return;
+    int seen = 0, moved = 0;
+    bool recent = g->world_ms != 0 && now - g->world_ms < 2000u;
+    static uint16_t next[FG_BG_BINS];                    /* off the MCU stack */
+    memset(next, 0, sizeof next);
+    for (int i = 0; i < n; i++) {
+        float r = pts[i].range;
+        if (r < 1.0f || r > g->cfg.max_range) continue;
+        int bin = bg_bin(pts[i].angle);
+        float was = (float)g->world[bin] * 0.001f;
+        if (recent && was > 0.0f) {
+            seen++;
+            if (fabsf(was - r) > 0.10f + 0.02f * r) moved++;
+        }
+        next[bin] = (uint16_t)(r * 1000.0f);
+    }
+    memcpy(g->world, next, sizeof next);
+    g->world_ms = now;
+    if (seen < 40 || moved * 100 < 35 * seen) g->world_moving = 0;
+    else if (g->world_moving < 100) g->world_moving++;
+}
 
 static int find_clusters(fg_t *g, const fg_point *pts, int n, cluster *out)
 {
@@ -547,6 +579,7 @@ void fg_scan(fg_t *g, const fg_point *pts, int n, uint32_t now)
     if (dt < 0.02f) return;
     g->scan_ms = now;
     check_window(g, pts, n);
+    watch_world(g, pts, n, now);
 
     if (g->out.state == FG_DRIVE) return;     /* rolling: no fixed background,
                                                  and the feet are the parent's*/
@@ -603,13 +636,18 @@ fg_outputs fg_tick(fg_t *g, const fg_inputs *in, uint32_t now)
                                              here, not from grip_off_ms later */
             g->from = in->wheel_travel;
             g->slowest = in->wheel_speed;
+            g->let_go_rolling = in->wheel_speed > cfg->still_speed;
         }
     }
     if (in->button != g->button_raw) { g->button_raw = in->button; g->button_ms = now; }
     if (!in->button) g->button_used = false;
     if (in->key_near) g->key_ms = now;
-    if (in->wheel_speed > cfg->still_speed || in->wheel_travel > g->travel) g->still_ms = now;
+    if (in->wheel_speed > cfg->still_speed || in->wheel_travel > g->travel) {
+        g->still_ms = now;
+        g->wheels_dead = false;
+    }
     g->travel = in->wheel_travel;
+    if (g->out.state == FG_DRIVE && now - g->still_ms > 5000u && g->world_moving >= 5) g->wheels_dead = true;
 
     /* The first half second only looks. Then it knows whether a hand is there,
      * whether it rolls, and whether the pins were in when the power went. Pins
@@ -639,7 +677,10 @@ fg_outputs fg_tick(fg_t *g, const fg_inputs *in, uint32_t now)
      * to it must not set the stroller rolling. */
     bool locked = g->out.lock;
     bool forcing = locked && gripped && !in->key_near && pressed >= 1000u;
-    bool set_free = locked ? gripped && pressed >= (in->key_near ? cfg->button_free_ms : cfg->override_ms)
+    /* If it locked itself in their hands, the press that they meant to lock it
+     * with must not be what sets it free. */
+    uint32_t press = g->out.reason == FG_IDLE ? cfg->idle_free_ms : cfg->button_free_ms;
+    bool set_free = locked ? gripped && pressed >= (in->key_near ? press : cfg->override_ms)
                            : gripped && in->key_near;
     if (g->out.state != FG_DRIVE && set_free) {
         g->button_used = g->button_used || locked;
@@ -664,6 +705,8 @@ fg_outputs fg_tick(fg_t *g, const fg_inputs *in, uint32_t now)
         if (park && !g->out.buzzer) start_lock(g, FG_BUTTON, in->wheel_travel, now);
         /* A wet or broken grip sensor feels a hand for ever, so do not stand
          * unlocked for long on its word alone. */
+        else if (g->world_moving > 0)
+            g->out.buzzer = g->out.buzzer || g->wheels_dead;
         else if (stood >= cfg->idle_ms)
             start_lock(g, FG_IDLE, in->wheel_travel, now);
         else if (stood >= cfg->alone_ms && now - g->key_ms >= cfg->alone_ms)
@@ -679,15 +722,19 @@ fg_outputs fg_tick(fg_t *g, const fg_inputs *in, uint32_t now)
         else if (gripped && !in->key_near) why = FG_TAMPER;
         else if (g->out.state == FG_WATCH && in->wheel_travel > g->from) why = FG_MOVED;
         else if (in->wheel_travel - g->from > cfg->creep_distance) why = FG_MOVED;
-        else if (now - g->scan_ms > cfg->scan_timeout_ms || blind(g)) why = FG_SENSOR;
+        else if (now - g->scan_ms > cfg->scan_timeout_ms || blind(g) || g->wheels_dead) why = FG_SENSOR;
         else if (in->battery_low) why = FG_BATTERY;
 
         /* Too fast for the pins: warn, remember, and lock once slow enough.
          * One that gathers speed with no hand on it will not get slower, so
          * that one is stopped while it still can be. */
         if (in->wheel_speed < g->slowest) g->slowest = in->wheel_speed;
-        bool away = in->wheel_speed > g->slowest + 0.10f;
+        if (still) g->let_go_rolling = false;
+        bool away = in->wheel_speed > g->slowest + (g->let_go_rolling ? 0.20f : 0.10f);
         bool slow = in->wheel_speed <= (away ? cfg->runaway_max_speed : cfg->lock_max_speed);
+        if (g->wheels_dead && g->world_moving > 0) slow = false;       /* who knows how fast */
+        /* At a steady speed it may be a hand that the grip didn't feel. */
+        if (g->let_go_rolling && !away && !park && !in->remote_lock && now - g->grip_ms < cfg->warn_ms) slow = false;
         if (why == FG_NONE) why = g->pending;
         g->pending = why;
         g->out.buzzer = why != FG_NONE && !slow;
@@ -736,7 +783,7 @@ fg_outputs fg_tick(fg_t *g, const fg_inputs *in, uint32_t now)
     fg_outputs out = g->out;
     out.buzzer = out.buzzer || forcing;
     out.seated = out.lock && in->pins_in > 0;
-    out.attention = blind(g) || now - g->scan_ms > cfg->scan_timeout_ms || in->battery_low ||
+    out.attention = blind(g) || g->wheels_dead || now - g->scan_ms > cfg->scan_timeout_ms || in->battery_low ||
                     (!out.lock && now - g->state_ms >= cfg->pin_timeout_ms && in->pins_out < 2);
     return out;
 }

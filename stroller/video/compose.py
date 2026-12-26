@@ -490,6 +490,14 @@ def soundtrack(path):
         t = np.arange(int(secs * sr)) / sr
         return np.sin(2 * np.pi * hz * t) * np.exp(-t / decay) * np.minimum(t / .002, 1)
 
+    def crunch():
+        """A boot in snow: a soft thud, then grains giving way for a fifth of a second."""
+        t = np.arange(int(.24 * sr)) / sr
+        grains = (rng.random(len(t)) < .012) * rng.normal(0, 1, len(t))
+        grains = low(grains, 3800) - low(grains, 500)
+        grains *= np.sin(np.pi * np.minimum(t / .22, 1)) ** .7
+        return grains / np.abs(grains).max() * .75 + np.pad(burst(.10, 260, .025), (0, len(t) - int(.10 * sr))) * .5
+
     air = low(low(rng.normal(0, 1, len(out)), 500), 900)
     out += air / np.abs(air).max() * .035
     prev = {}
@@ -504,7 +512,7 @@ def soundtrack(path):
                 down = w.foot(q["t"], side)[2]
                 if down and prev.get((name, side)) is False:
                     d = math.hypot(*w.body(q["t"])[:2])
-                    add(i / FPS, burst(.10, 420, .022) + .5 * burst(.10, 2500, .010), .20 / (1 + .35 * d))
+                    add(i / FPS, crunch(), .30 / (1 + .35 * d))
                 prev[(name, side)] = down
     for i, (a, b) in enumerate(zip(FRAMES, FRAMES[1:])):
         t = (i + 1) / FPS
