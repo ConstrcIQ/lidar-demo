@@ -81,6 +81,8 @@ typedef struct {
     uint32_t scan_timeout_ms, brake_timeout_ms;
     uint32_t pedal_ms;               /* brakes on this long: somebody's foot  */
     uint32_t key_gone_ms;            /* rolling fast, and the key was left    */
+    uint32_t key_lost_ms;            /* ...rolling at all: warns              */
+    uint32_t mute_ms;                /* no brake switch says anything: cut off */
 } fg_config;
 
 typedef enum {
@@ -119,6 +121,7 @@ typedef struct {
     uint8_t brakes_off;    /* how many are held fully off                     */
     float wheel_speed;     /* m/s, the faster rear wheel, see wheel.h         */
     float wheel_travel;    /* m, running total of that wheel, never goes down */
+    float wheel_least;     /* m, the same for the slower wheel                */
     bool  wheel_silent;    /* one wheel's sensor is dead, see wheel.h         */
     bool  on_reserve;      /* the battery is gone, seconds are left: once they
                               are over, letting go no longer brakes it        */
@@ -128,8 +131,8 @@ typedef struct {
     fg_state  state;
     fg_reason reason;
     bool      lock;        /* command to the brake motor, at any speed        */
-    bool      hold;        /* leave the motor alone: just powered on, or a foot
-                              is on the pedal                                 */
+    bool      hold;        /* stop the motor where it is: just powered on, or a
+                              foot is on the pedal                            */
     bool      buzzer;
     bool      stopped;     /* braked and standing still. Locked without it:
                               still rolling, so the light blinks              */
@@ -186,9 +189,13 @@ typedef struct {
     bool       stood;       /* has stood still since it was locked            */
     bool       let_go;      /* the grip has read empty since it was locked    */
     bool       grip_stuck;  /* freed although it never did                    */
-    bool       freed;       /* the brakes have been fully off since           */
+    bool       freed;       /* the brakes have come off since                 */
+    bool       forced;      /* freed without the key, by the long loud press  */
     float      pace, pace_from; /* m/s over pace_ms: steadier than wheel_speed */
-    uint32_t   lock_ms, pace_at_ms, pulled_ms;   /* last moment they weren't on */
+    float      least, least_from;  /* the same for the slower wheel           */
+    uint32_t   lock_ms, pace_at_ms;
+    uint32_t   pulled_ms, heard_ms; /* the last time they weren't both on, and
+                                       that any brake switch said anything    */
     uint8_t    retries;
 } fg_t;
 

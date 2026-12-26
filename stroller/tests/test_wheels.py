@@ -31,10 +31,11 @@ class Rolling:
         self.log, self.remote, self.button, self.key = [], False, False, True
         self.stuck, self.sensors = False, (True, True)           # a grip strip that always feels a hand
         self.stays = None                                        # where the parent with the fob was left behind
+        self.cut, self.reserve = False, False                    # the cable to the brake unit, the battery
 
     @property
     def on(self):
-        done = self.cmd is not None and self.t - self.cmd >= CAM_TIME
+        done = self.cmd is not None and self.t - self.cmd >= CAM_TIME and not self.cut
         return [done and w for w in self.works]
 
     def step(self, hand, push=None, dt=0.002):
@@ -47,19 +48,20 @@ class Rolling:
         self.t += dt
         ms = C.c_uint32(round(self.t * 1000))
         for i, w in enumerate(self.wheels):
-            if self.sensors[i] and math.floor((self.x + self.edge[i]) / PITCH) != math.floor((old + self.edge[i]) / PITCH):
+            if self.sensors[i] and not self.cut and math.floor((self.x + self.edge[i]) / PITCH) != math.floor((old + self.edge[i]) / PITCH):
                 lib().fg_wheel_pulse(C.byref(w), ms)
         if round(self.t / dt) % 10 == 0:                          # 50 Hz
             speed = max(lib().fg_wheel_speed(C.byref(w), ms) for w in self.wheels)
-            travel = max(lib().fg_wheel_travel(C.byref(w)) for w in self.wheels)
+            travel = [lib().fg_wheel_travel(C.byref(w)) for w in self.wheels]
             if round(self.t / dt) % 50 == 0:
                 self.g.scan(*FRAME, ms.value)
             on = sum(self.on)
             silent = lib().fg_wheel_silent(C.byref(self.wheels[0]), C.byref(self.wheels[1]))
             o = self.g.tick(ms.value, grip=hand or self.stuck, wheel_silent=silent, 
                             key_near=self.key and (hand or self.stays is not None and self.x - self.stays < 2.0), remote_lock=self.remote,
-                            button=self.button, wheel_speed=speed, wheel_travel=travel,
-                            brakes_on=on, brakes_off=0 if on else 2)
+                            button=self.button, wheel_speed=speed, wheel_travel=max(travel),
+                            wheel_least=min(travel), brakes_on=on, brakes_off=0 if on or self.cut else 2,
+                            on_reserve=self.reserve, battery_low=self.reserve)
             self.cmd = (self.cmd if self.cmd is not None else self.t) if o.lock else None
             self.out = o
             self.log.append((STATES[o.state], REASONS[o.reason], o.lock, o.buzzer, o.stopped, o.attention))
@@ -233,6 +235,50 @@ def test_running_without_the_fob_brakes_above_three_metres_a_second():
         assert not any(e[2] for e in b.log) and b.log[-1][3]
         b.run(1, hand=True, push=3.3)
         assert b.log[-1][1] == "fast" and b.log[-1][2]
+
+
+def test_one_noisy_sensor_does_not_brake_it_at_walking_pace():
+    b = Rolling(0, 3, v=1.2).run(1, hand=True, push=1.2)
+    for _ in range(400):                                          # a loose wire: 250 pulses a second
+        for k in range(5):
+            lib().fg_wheel_pulse(C.byref(b.wheels[0]), C.c_uint32(round(b.t * 1000) + 4 * k))
+        b.run(0.02, hand=True, push=1.2)
+    assert not any(e[2] for e in b.log)
+
+
+def test_on_the_reserve_a_parked_stroller_stays_locked():
+    """Released then, nothing could brake it again a few seconds later."""
+    b, _ = let_go(0.05, 1, 0.0)
+    b.reserve, n = True, len(b.log)
+    for seconds in (0.8, 3.0, 12.0):
+        b.run(0.5).run(0.5, hand=True)
+        b.button = True
+        b.run(seconds, hand=True)
+        b.button = False
+        assert b.log[-1][0] == "LOCKED" and all(e[2] for e in b.log[n:])
+
+
+@pytest.mark.parametrize("v", [0.0, 1.2])
+def test_a_cut_cable_to_the_brakes_is_loud(v):
+    """The brakes can't go on then, so all that is left is to say so."""
+    b = Rolling(0.02, 1, v=v).run(1, hand=True, push=v)
+    b.cut = True
+    b.run(1.4, hand=True, push=v)
+    assert not b.log[-1][3], "a brake on its way says nothing for a moment either"
+    b.run(0.3, hand=True, push=v)
+    assert b.log[-1][3] and b.log[-1][5] and not b.log[-1][2]
+    b.run(4)
+    assert b.log[-1][0] == "FAULT" and b.log[-1][3] and b.log[-1][5]
+
+
+@pytest.mark.parametrize("slope", [0.02, 0.05])
+def test_rolling_away_from_the_fob_is_heard_although_the_grip_feels_a_hand(slope):
+    b = Rolling(slope, 2, v=1.0)
+    b.stuck = True
+    b.run(1, hand=True, push=1.0)
+    b.stays = b.x
+    b.run(5.5)
+    assert b.log[-1][3]
 
 
 @pytest.mark.parametrize("dead", [0, 1])

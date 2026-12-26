@@ -32,12 +32,13 @@ class Config(C.Structure):
         (n, C.c_uint32) for n in ("grip_on_ms", "grip_off_ms", "settle_ms",
                                   "button_lock_ms", "button_free_ms", "override_ms",
                                   "idle_free_ms", "start_ms", "alone_ms", "idle_ms",
-                                  "stop_ms", "pace_ms", "scan_timeout_ms", "brake_timeout_ms", "pedal_ms", "key_gone_ms")]
+                                  "stop_ms", "pace_ms", "scan_timeout_ms", "brake_timeout_ms", "pedal_ms", "key_gone_ms", "key_lost_ms", "mute_ms")]
 
 
 class Inputs(C.Structure):
     _fields_ = [(n, C.c_bool) for n in ("grip", "key_near", "button", "remote_lock", "battery_low")] + [
         ("brakes_on", C.c_uint8), ("brakes_off", C.c_uint8), ("wheel_speed", C.c_float), ("wheel_travel", C.c_float),
+        ("wheel_least", C.c_float),
         ("wheel_silent", C.c_bool), ("on_reserve", C.c_bool)]
 
 
@@ -117,8 +118,10 @@ class Guard:
         self.l.fg_scan(self.mem, a.ctypes.data_as(C.POINTER(Point)), len(a), C.c_uint32(int(ms)))
 
     def tick(self, ms, grip=False, key_near=False, button=False, remote_lock=False, battery_low=False,
-             brakes_on=0, brakes_off=2, wheel_speed=0.0, wheel_travel=0.0, wheel_silent=False, on_reserve=False):
+             brakes_on=0, brakes_off=2, wheel_speed=0.0, wheel_travel=0.0, wheel_silent=False, on_reserve=False,
+             wheel_least=None):
         i = Inputs(grip, key_near, button, remote_lock, battery_low, brakes_on, brakes_off, wheel_speed, wheel_travel,
+                   wheel_travel if wheel_least is None else wheel_least,
                    wheel_silent, on_reserve)
         return self.l.fg_tick(self.mem, C.byref(i), C.c_uint32(int(ms)))
 

@@ -76,9 +76,10 @@ There are two backstops that need no footsteps. Anything that would hit the stro
 
 The code is `fg_tick`. These rules come before anything the LiDAR says, and each has a test.
 
-- **While the parent pushes it, only the button and the pedal brake it.** Losing the key signal, the LiDAR or the charge changes nothing but the light.
-- **It isn't made for running.** Above 2.5 m/s it buzzes. It doesn't brake, because a parent who jogs across a road must not run into the handle. Only if the fob has been out of reach for a second does it brake above 3 m/s, and above 5 m/s it brakes in any case. That catches a stroller that rolls away while a muff, ice or a broken grip strip still feels like a hand. So the fob belongs in the parent's pocket and never in the pram.
-- **A battery that dies while pushing is heard.** The reserve lasts about 10 seconds, and the buzzer sounds all that time. After that nothing brakes by itself, so hold on and use the pedal.
+- **While the parent pushes it, only the button and the pedal brake it.** Losing the LiDAR or the charge changes nothing but the light, and losing the fob starts the buzzer after 3 seconds of rolling. That also tells when it rolls away while the grip still feels a hand.
+- **It isn't made for running.** Above 2.5 m/s it buzzes. It doesn't brake, because a parent who jogs across a road must not run into the handle. Only if the fob has been out of reach for a second does it brake above 3 m/s, and above 5 m/s it brakes in any case. That catches a stroller that rolls away while a muff, ice or a broken grip strip still feels like a hand. Both rear wheels have to show that speed, so that one bad sensor can't stop it at walking pace. The fob belongs in the parent's pocket and never in the pram.
+- **A battery that dies while pushing is heard.** The reserve lasts about 10 seconds, and the buzzer sounds all that time. After that nothing brakes by itself, so hold on and use the pedal. If it is locked when the battery dies, it stays locked, and only the key on the pram frees it.
+- **A cut cable to the brakes is heard.** If no brake switch says anything for 1.5 seconds, the light turns red and the buzzer sounds. The motor is cut off too, so nothing brakes by itself then, and only holding on and the pedal help.
 - **With no hand on it, it brakes.** Once the hand has been gone for 0.3 seconds, 6 cm of rolling is enough, at any speed.
 - **It never lets go by itself.** On a slope, that would send it rolling.
 - **Letting go takes a hand, a key and a press.** A touch on the grip isn't enough, even with the parent's fob nearby, because that could be a brother or sister while the parent sits next to them. The grip must also have been empty once since it locked, which shows that it can still tell. If the fob is dead, holding grip and button for ten seconds also works, with the buzzer sounding from the first second on.
@@ -111,7 +112,7 @@ Both brakes hang on one motor, one cam and one spring. If one of those fails, bo
 | Hand | Pressure strips under the handle's leather, front and back | Meant to feel a hand through mittens, wherever it holds |
 | Key | Ultra-wideband distance to the fob | Within about 2 m |
 
-On a Cortex-M4F the firmware core needs 10 KB of program memory and 24 KB of RAM. In the emulator, which counts instructions and not clock cycles, a scan takes about 125,000 instructions and at most 144,000. The emulated chip and the PC make the same decisions at the same moments from the same serial data.
+On a Cortex-M4F the firmware core needs 11 KB of program memory and 24 KB of RAM. In the emulator, which counts instructions and not clock cycles, a scan takes about 125,000 instructions and at most 144,000. The emulated chip and the PC make the same decisions at the same moments from the same serial data.
 
 ## Results
 
@@ -148,7 +149,8 @@ Over all approaches in snow, **99.1%** were caught in time, and dry 99.6%. Over 
 - **A hand it can't feel brakes it.** If thick mittens defeat the strips in the handle, it stops while it is being pushed. That has to be tried with real mittens.
 - **An apron and a deep body can get too warm.** Feel the child's neck, above all indoors. The cloth near the child's face must never be able to close, and it has to be flame-retardant.
 - **With a flat battery there is only the pedal,** and the key to go on. Letting go no longer brakes it.
-- **One fault can take both brakes out.** They share a motor, a cam and a spring. It was simpler, and it is a real loss compared with a brake unit at each wheel.
+- **One fault can take both brakes out.** They share a motor, a cam, a spring and a cable. It was simpler, and it is a real loss compared with a brake unit at each wheel.
+- **Two dead wheel sensors in an open field go unnoticed.** It then doesn't know that it rolls when it is let go. Between houses the LiDAR tells.
 - **It is for lying down.** There is no backrest. Once the child pulls up to sit or stand, it is outgrown.
 - **It looks at one height.** It misses anything that doesn't cross 34 cm, such as a crawling child or a step up.
 - **It can't tell who is coming.** Friends lock it as well as strangers, and so do most dogs and balls. That costs the parent one half-second press.

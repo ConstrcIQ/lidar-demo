@@ -327,3 +327,55 @@ def test_a_battery_that_dies_while_pushing_is_heard_at_once():
     assert all(e[4] and not e[3] for e in b.log[n:])
     b.run(0.7, battery_low=True, on_reserve=True)
     assert (b.state, b.reason) == ("LOCKED", "battery")
+
+
+def test_the_pedal_wins_over_a_motor_that_is_letting_go():
+    """Between on and off both switches are quiet. If they say on again, that is a foot."""
+    g = Guard()
+    say = lambda ms: (2, 0) if ms < 6000 else (0, 0) if ms < 6200 else (2, 0)
+    for ms in range(20, 8000, 20):
+        on, off = say(ms)
+        o = g.tick(ms, grip=ms > 5000, key_near=True, button=5400 < ms < 6000, brakes_on=on, brakes_off=off)
+        if 6000 <= ms < 6200:
+            assert not o.lock and not o.hold
+        if ms >= 6200:
+            assert o.lock or o.hold, "the motor must stop, and then put the brakes on for good"
+    assert o.lock and REASONS[o.reason] == "pedal"
+
+
+def test_whatever_happens_only_a_hand_and_a_long_press_let_it_go():
+    """Random hands, fobs, buttons, feet, failures and restarts, for five hours."""
+    rng, freed = np.random.default_rng(8), 0
+    for run in range(150):
+        g, cmd, on, was, pressed, travel, left = Guard(), None, False, False, 0, 0.0, [0] * 8
+        grip = key = button = pedal = reserve = cut = moving = False
+        for i in range(6000):
+            left = [n - 1 for n in left]
+            if left[0] < 0: grip, left[0] = rng.random() < .5, rng.integers(5, 400)
+            if left[1] < 0: key, left[1] = rng.random() < .7, rng.integers(5, 900)
+            if left[2] < 0: button, left[2] = rng.random() < .4, rng.integers(1, 120)
+            if left[3] < 0: pedal, left[3] = rng.random() < .1, rng.integers(5, 300)
+            if left[4] < 0: reserve, left[4] = rng.random() < .1, rng.integers(50, 600)
+            if left[5] < 0: cut, left[5] = rng.random() < .1, rng.integers(20, 600)
+            if left[6] < 0: moving, left[6] = rng.random() < .4, rng.integers(20, 400)
+            if rng.random() < 2e-4:
+                g, was = Guard(), False                       # it restarted: the brakes stay where they are
+            on = on or pedal
+            travel += 0.02 if moving and not on else 0.0
+            ms = (i + 1) * 20
+            o = g.tick(ms, grip=grip, key_near=key, button=button, on_reserve=reserve, wheel_travel=travel,
+                       wheel_speed=1.0 if moving and not on else 0.0,
+                       brakes_on=0 if cut else 2 * on, brakes_off=0 if cut else 2 * (not on))
+            pressed = pressed + 20 if button else 0
+            if was and not o.lock:
+                assert grip and pressed >= 480 and not reserve, (run, i)
+                freed += 1
+            if on and not o.lock and not o.hold and not cut:      # the motor lets go
+                on = pedal
+            if o.lock and not cut:
+                cmd = cmd or ms
+                on = on or ms - cmd >= 150
+            else:
+                cmd = None
+            was = o.lock
+    assert freed > 100

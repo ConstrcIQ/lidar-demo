@@ -70,6 +70,8 @@ void fg_default_config(fg_config *c)
     c->brake_timeout_ms = 700;
     c->pedal_ms = 100;
     c->key_gone_ms = 1000;
+    c->key_lost_ms = 3000;
+    c->mute_ms = 1500;
 }
 
 void fg_init(fg_t *g, const fg_config *cfg)
@@ -624,11 +626,12 @@ fg_outputs fg_tick(fg_t *g, const fg_inputs *in, uint32_t now)
     const fg_config *cfg = &g->cfg;
     if (!g->ticked) {
         g->ticked = true;
-        g->state_ms = g->grip_ms = g->still_ms = g->button_ms = g->boot_ms = g->key_ms = g->pace_at_ms = g->pulled_ms = now;
+        g->state_ms = g->grip_ms = g->still_ms = g->button_ms = g->boot_ms = g->key_ms = g->pace_at_ms = g->pulled_ms = g->heard_ms = now;
         g->scan_ms = now;
         g->grip_raw = in->grip;
         g->button_raw = g->button_used = in->button;
         g->from = g->travel = g->pace_from = in->wheel_travel;
+        g->least_from = in->wheel_least;
     }
     g->tick_ms = now;
     if (in->grip != g->grip_raw) {
@@ -648,10 +651,13 @@ fg_outputs fg_tick(fg_t *g, const fg_inputs *in, uint32_t now)
     }
     g->travel = in->wheel_travel;
     if (g->out.lock || in->brakes_on < 2) g->pulled_ms = now;
-    if (!g->out.lock && in->brakes_off == 2) g->freed = true;
+    if (!g->out.lock && in->brakes_on == 0) g->freed = true;
+    if (in->brakes_on + in->brakes_off > 0) g->heard_ms = now;
     if (now - g->pace_at_ms >= cfg->pace_ms) {
         g->pace = (in->wheel_travel - g->pace_from) * 1000.0f / (float)(now - g->pace_at_ms);
         g->pace_from = in->wheel_travel;
+        g->least = (in->wheel_least - g->least_from) * 1000.0f / (float)(now - g->pace_at_ms);
+        g->least_from = in->wheel_least;
         g->pace_at_ms = now;
     }
     if (g->out.state == FG_DRIVE && now - g->still_ms > 5000u && g->world_moving >= 5) g->wheels_dead = true;
@@ -694,11 +700,15 @@ fg_outputs fg_tick(fg_t *g, const fg_inputs *in, uint32_t now)
     /* If it locked itself in their hands, the press that they meant to lock it
      * with must not be what sets it free. */
     uint32_t press = g->out.reason == FG_IDLE ? cfg->idle_free_ms : cfg->button_free_ms;
-    bool set_free = locked ? gripped && pressed >= (proper ? press : cfg->override_ms)
+    /* On the reserve it stays locked: seconds later nothing could brake it
+     * again. Going on without power takes the release key on the pram. */
+    bool set_free = locked ? gripped && !in->on_reserve && pressed >= (proper ? press : cfg->override_ms)
                            : gripped && in->key_near;
+    bool cut_off = now - g->heard_ms >= cfg->mute_ms;     /* the cable to the brakes */
     if (g->out.state != FG_DRIVE && set_free) {
         g->button_used = g->button_used || locked;
         g->grip_stuck = locked && !g->let_go;
+        g->forced = locked && !in->key_near;
         g->out.lock = false;
         g->out.reason = FG_NONE;
         g->out.buzzer = false;
@@ -714,29 +724,36 @@ fg_outputs fg_tick(fg_t *g, const fg_inputs *in, uint32_t now)
     if (!g->out.lock && now - g->pulled_ms >= (g->freed ? cfg->pedal_ms : 3u * cfg->brake_timeout_ms))
         start_lock(g, FG_PEDAL, in->wheel_travel, now);
 
+    if (in->key_near) g->forced = false;
+
     switch (g->out.state) {
-    case FG_DRIVE:
+    case FG_DRIVE: {
+        uint32_t keyless = now - g->key_ms;
         /* Losing the key or the LiDAR changes nothing while a hand holds on. */
         if (!in->grip && held >= cfg->grip_off_ms) {
             forget_scene(g);
             g->scan_ms = now;
             enter(g, FG_SETTLE, now);
         }
-        g->out.buzzer = g->wheels_dead || in->wheel_silent || g->grip_stuck || in->on_reserve || g->pace > cfg->buzz_speed;
+        g->out.buzzer = g->wheels_dead || in->wheel_silent || g->grip_stuck || in->on_reserve || cut_off ||
+                        g->pace > cfg->buzz_speed ||
+                        (keyless >= cfg->key_lost_ms && !g->forced && g->pace > cfg->still_speed);
         if (park) start_lock(g, FG_BUTTON, in->wheel_travel, now);
         /* A parent who jogs across a road must not run into the handle. But if
          * their key stays behind, it is rolling away with a grip that still
-         * feels a hand: a muff, ice, a broken strip. */
-        else if (g->pace > (now - g->key_ms >= cfg->key_gone_ms ? cfg->too_fast : cfg->far_too_fast))
+         * feels a hand: a muff, ice, a broken strip. Both wheels must say so,
+         * or one bad sensor would stop it at walking pace. */
+        else if ((in->wheel_silent ? g->pace : g->least) > (keyless >= cfg->key_gone_ms ? cfg->too_fast : cfg->far_too_fast))
             start_lock(g, FG_FAST, in->wheel_travel, now);
         /* A wet or broken grip sensor feels a hand for ever, so do not stand
          * unlocked for long on its word alone. */
         else if (g->world_moving > 0) break;
         else if (stood >= cfg->idle_ms)
             start_lock(g, FG_IDLE, in->wheel_travel, now);
-        else if (stood >= cfg->alone_ms && now - g->key_ms >= cfg->alone_ms)
+        else if (stood >= cfg->alone_ms && keyless >= cfg->alone_ms)
             start_lock(g, FG_TAMPER, in->wheel_travel, now);
         break;
+    }
 
     case FG_SETTLE:
     case FG_WATCH: {
@@ -747,7 +764,7 @@ fg_outputs fg_tick(fg_t *g, const fg_inputs *in, uint32_t now)
         else if (gripped && !in->key_near) why = FG_TAMPER;
         else if (g->out.state == FG_WATCH && in->wheel_travel > g->from) why = FG_MOVED;
         else if (in->wheel_travel - g->from > cfg->creep_distance) why = FG_MOVED;
-        else if (now - g->scan_ms > cfg->scan_timeout_ms || blind(g) || g->wheels_dead || in->wheel_silent) why = FG_SENSOR;
+        else if (now - g->scan_ms > cfg->scan_timeout_ms || blind(g) || g->wheels_dead || in->wheel_silent || cut_off) why = FG_SENSOR;
         else if (in->battery_low || in->on_reserve) why = FG_BATTERY;
 
         g->out.buzzer = false;
@@ -797,7 +814,7 @@ fg_outputs fg_tick(fg_t *g, const fg_inputs *in, uint32_t now)
     out.buzzer = out.buzzer || forcing || sliding || braking || out.state == FG_FAULT;
     out.stopped = out.lock && g->stood && in->brakes_on == 2 && !sliding;
     bool stuck = g->grip_stuck || (out.lock && !g->let_go && now - g->lock_ms >= cfg->idle_ms);
-    out.attention = blind(g) || g->wheels_dead || in->wheel_silent || stuck || now - g->scan_ms > cfg->scan_timeout_ms || in->battery_low || in->on_reserve || sliding ||
+    out.attention = blind(g) || g->wheels_dead || in->wheel_silent || stuck || now - g->scan_ms > cfg->scan_timeout_ms || in->battery_low || in->on_reserve || cut_off || sliding ||
                     (!out.lock && now - g->state_ms >= cfg->brake_timeout_ms && in->brakes_off < 2);
     return out;
 }

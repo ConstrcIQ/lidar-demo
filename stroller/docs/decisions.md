@@ -7,7 +7,7 @@ Each part of the stroller was weighed against other ways of doing the same job. 
 - **Source:** a datasheet or study, linked under the table.
 - **Judged:** experience and reasoning, no numbers behind it.
 
-After the first comparison the pram had 312 parts and looked too complex. So each part was asked a second question: can it go, without the pram braking worse or tipping more easily? [What was taken out](#what-was-taken-out) lists the answers. It now has 122 parts and 28 build steps.
+After the first comparison the pram had 312 parts and looked too complex. So each part was asked a second question: can it go, without the pram braking worse or tipping more easily? [What was taken out](#what-was-taken-out) lists the answers. It now has 124 parts and 28 build steps.
 
 ## Summary
 
@@ -97,7 +97,7 @@ Braked too hard while it rolls backwards, a pram tips over. Braked too softly, i
 | 8.5 N·m, as first drawn | 26% | 0.26 g | 71% | 91% | 116% |
 | 14 N·m | 43%, but the tyres slide first | 0.44 g | 118% | 151% | 192% |
 
-An earlier version had 8.5 N·m from its springs and up to 11 more from a hand brake on the same arms. Together that was far past tipping if it rolled backwards on dry ground. Now one spring does all the braking. The pedal and the motor only let it go, so neither can add to it. A stamp of more than about 340 N on the pedal can still lift the front of an empty pram that nobody holds, by its own weight and not by braking. A bag on the handle lowers the tipping limit, so nothing may hang there.
+An earlier version had 8.5 N·m from its springs and up to 11 more from a hand brake on the same arms. Together that was far past tipping if it rolled backwards on dry ground. Now one spring does all the braking. The pedal and the motor only let it go, so neither can add to it. The pedal sits close to the axle, so on level ground it takes about 800 N on its rear edge to tip the empty pram, and 1,100 N with a 4 kg baby in it. Further back, 340 N would have done it. A bag on the handle lowers the tipping limit, so nothing may hang there.
 
 The cables rub, which may bring 7 N·m down to 5.5 or 6.5. So it is set by measuring: each tyre should start to turn at about 40 N, and at 35 to 48 N.
 
@@ -236,7 +236,7 @@ Steel springs with straps also need no oil and don't stiffen in the cold. The st
 
 Danish babies often nap outdoors in the pram, and that needs a flat, firm mattress. So the seat became a deep body that lies flat from birth.
 
-A backrest that lifts was drawn and taken out again. It needed a hinge, a prop and slots for the harness, it was one more thing to pinch fingers, and it could fold while the harness was fastened through it. So this pram is for lying down only. Once the child pulls up to sit or stand, it is outgrown. If sitting up matters more than simplicity, this is the first choice to undo.
+A backrest that lifts was drawn and taken out again. It needed a hinge and a prop, it was one more thing to pinch fingers and it could fold while the harness was fastened through it. So this pram is for lying down only. Once the child pulls up to sit or stand, it is outgrown. If sitting up matters more than simplicity, this is the first choice to undo.
 
 ## 16. Battery
 
@@ -265,9 +265,9 @@ The four legs that cross the scanner's view are flat, 14 mm thick, and point str
 
 | | Before | Now | What it costs |
 |---|---|---|---|
-| Parts | 312 | 122 | |
+| Parts | 312 | 124 | |
 | Build steps | 41 | 28 | |
-| Weight, empty | 19.1 kg | 20.1 kg | 1 kg more |
+| Weight, empty | 19.1 kg | 20.5 kg | 1.4 kg more |
 | Slope at which it tips backward, 15 kg child lying | 26.5° | 27.8° | |
 | Brake units | One at each wheel | One for both | One fault can take both brakes out |
 | Hand brake | Lever, bar and cables | Foot pedal | You can't ease it on by hand |
@@ -276,6 +276,7 @@ The four legs that cross the scanner's view are flat, 14 mm thick, and point str
 | Basket and electronics | A cloth basket and a separate pod | One smooth tray | |
 | Hood | Five bows | Three | A little less round |
 | Backrest and sheepskin | Yes | No | Lying only |
+| Harness | Sewn in, five straps | Two rings for a bought one | It has to be bought, but it can be adjusted to the child |
 
 ## What the comparison can't settle
 

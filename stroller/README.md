@@ -14,7 +14,7 @@ A classic Danish *barnevogn* for winter: a deep body hung in leather straps from
 | `docs/design.md` | How it works, results and limits |
 | `docs/decisions.md` | Every solution compared with its alternatives |
 
-The mechanical design is a separate 3D Builds page with the parts list and assembly steps. It isn't in this repository. It has 122 parts, down from 312 in the version before.
+The mechanical design is a separate 3D Builds page with the parts list and assembly steps. It isn't in this repository. It has 124 parts, down from 312 in the version before.
 
 ## Results in simulation
 
